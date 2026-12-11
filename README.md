@@ -15,6 +15,13 @@ flowchart LR
 
 **Screenshots of example output:** 
 
+<table>
+  <tr>
+    <td><img src="fund-image.png" alt="Fund metrics example"></td>
+    <td><img src="equity-image.png" alt="Equity metrics example"></td>
+  </tr>
+</table>
+
 ## How to use:
 1. Clone the repository, install Python 3.11+ and the pinned packages with `pip install -r requirements.txt'
 2. Then create or edit `Inputs/individual_equity_list.txt` and `Inputs/funds_list.txt` with one ticker symbol per line.
