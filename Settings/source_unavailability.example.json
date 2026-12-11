@@ -1,0 +1,11 @@
+{
+  "_README": "Auto-managed skip-list. The agent reads this file at the start of each run and writes back updated state at the end. Do not edit by hand while a run is in progress. Each (ticker, source) pair tracks consecutive failures; after 2 consecutive failures, the source is skipped for that ticker for up to 7 days, then re-probed once. A successful probe clears the entry. For permanent manual skips, use source_unavailability_overrides.json.",
+  "EXAMPLE_TICKER": {
+    "Stock Analysis overview": {
+      "consecutive_failures": 2,
+      "last_failure": "2026-05-29T19:16:39.306244Z",
+      "last_probed": "2026-05-29T19:16:39.306244Z",
+      "reason": "blocked_or_not_found"
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "_README": "Manual hard-skip overrides. Tickers/sources listed here are NEVER attempted, regardless of skip-list state. Useful for sources you know will never serve a given ticker (e.g. delisted, region-locked). To activate, copy this file to source_unavailability_overrides.json (without .example) and edit. Format mirrors source_unavailability.json: { TICKER: { SOURCE_NAME: { reason: \"...\" } } }",
+  "EXAMPLE_TICKER": {
+    "Stock Analysis overview": {
+      "reason": "manual: site has no page for this ticker"
+    }
+  }
+}

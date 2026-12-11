@@ -1,0 +1,7 @@
+# agent-key-ticker-metrics runtime requirements
+# Pinned from the validated fastai environment on 2026-12-10.
+pandas==3.0.1
+requests==2.33.1
+beautifulsoup4==4.14.3
+openpyxl==3.1.5
+lxml==6.1.1

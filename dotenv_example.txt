@@ -1,0 +1,14 @@
+# environment variables
+
+# Email preferences
+DISABLE_EMAIL=1
+ALLOWED_EMAIL_RECIPIENTS=yourmail@yourmailserver.com, anotherapproveduser@theirmailserver.com
+
+DISABLE_EMAIL=0
+GMAIL_ADDRESS=agentemail@mailserver.com
+GMAIL_APP_PASSWORD=[your app password}
+NOTIFICATION_EMAIL=yourmail@yourmailserver.com
+SUMMARY_RECIPIENTS=yourmail@yourmailserver.com
+
+# SEC identity used for deterministic SEC API calls.
+User_Agent=YourName yourregisteredmail@yourmailserver.com

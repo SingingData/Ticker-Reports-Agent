@@ -1,0 +1,27 @@
+.DS_Store
+*.pyc
+__pycache__/
+.env
+
+# Generated workbooks and CSV exports
+Outputs/
+
+# Operator-provided runtime inputs and settings
+Inputs/funds_list.txt
+Inputs/individual_equity_list.txt
+Settings/preference-settings.txt
+Settings/source_unavailability.json
+Settings/source_unavailability_overrides.json
+
+# Runtime caches and reports; retain directory placeholders only
+Cache_Storage/**
+!Cache_Storage/.gitkeep
+!Cache_Storage/Evergreen_Data_Cache/
+!Cache_Storage/Evergreen_Data_Cache/.gitkeep
+
+# Runtime logs and timing history
+logs/**
+!logs/.gitkeep
+
+# Analysis scratch files
+.analysis-bak/
