@@ -212,7 +212,19 @@ MORNINGSTAR_URL_OVERRIDES = {
     'BUI': 'https://www.morningstar.com/cefs/xnys/bui/quote',
 }
 
+# Deterministic issuer pages for Vanguard ETFs whose discovered cache entries
+# have previously supplied stale or insufficiently attributed expense ratios.
+OFFICIAL_FUND_HOME_PAGE_OVERRIDES = {
+    'VDC': 'https://investor.vanguard.com/investment-products/etfs/profile/vdc',
+    'VPU': 'https://investor.vanguard.com/investment-products/etfs/profile/vpu',
+    'VTI': 'https://investor.vanguard.com/investment-products/etfs/profile/vti',
+    'VOO': 'https://investor.vanguard.com/investment-products/etfs/profile/voo',
+}
+
 NET_EXPENSE_RATIO_CACHE_MAX_AGE_DAYS = 60
+NET_EXPENSE_RATIO_METRIC = 'Net Expense Ratio (%)'
+NET_EXPENSE_RATIO_CACHE_SCHEMA_VERSION = 2
+CACHE_PROVENANCE_PLACEHOLDERS = {'', 'cache', 'persistent_cache', 'stockanalysis', 'unknown'}
 NUMBER_OF_HOLDINGS_CACHE_FRESH_DAYS = 60
 NUMBER_OF_HOLDINGS_CACHE_GRACE_DAYS = 120
 
@@ -718,7 +730,7 @@ FUNDS_SOURCE_LOGIC = {
     'Category': 'Primary: evergreen fund-metric cache when populated; source lookups are used only when the cached value is missing. Fallback: Stock Analysis category for ETFs/funds; for CEFs, CEFConnect category is primary. Official issuer page/factsheet may fill gaps when cache is missing. Secondary fallback: Yahoo fund category when exposed. Final fallback: Morningstar category text when available.',
     'Segment': 'Primary: evergreen fund-metric cache when populated; source lookups are used only when the cached value is missing. Fallback: Stock Analysis segment/region label for ETFs/funds; for CEFs, CEFConnect segment split or geographic/focus label is primary. Official issuer page/factsheet may fill gaps when cache is missing. Final fallback: Yahoo segment/focus label when exposed.',
     'Primary Benchmark': 'Primary: evergreen fund-metric cache when populated; source lookups are used only when the cached value is missing. Fallback: official issuer page/factsheet benchmark or underlying-index text, then Yahoo benchmark/index field, Morningstar benchmark/category-index text, then Stock Analysis index tracked field.',
-    'Net Expense Ratio (%)': 'Primary: evergreen fund-metric cache when populated and no older than 60 days; source lookups are used only when the cached value is missing or stale. Fallback: official issuer page/factsheet expense-ratio field, then Yahoo annual report expense ratio when exposed. For CEFs, CEFConnect expense ratio is used as an earlier fallback. Later fallback: Barchart expense field. Final fallback: Morningstar expense-ratio text when available.',
+    'Net Expense Ratio (%)': 'Primary: evergreen fund-metric cache only when it is no older than 60 days and includes source/date provenance. Fallback: official issuer page/factsheet expense-ratio field, then Yahoo annual report expense ratio when exposed. For CEFs, CEFConnect expense ratio is used as an earlier fallback. Final fallback: Morningstar expense-ratio text when available; Barchart management fees are not treated as net expense ratios.',
     'Assets Under Management (USD Billions)': 'Primary: Yahoo total assets. Calc: reported total assets / 1B, then rounded to the nearest whole USD billion for workbook display. Secondary: CEFConnect total common assets / exposure. Tertiary fallback: Barchart or Stock Analysis assets.',
     'Latest Price': 'Primary: newest timestamped Yahoo pre-market, regular-market, or post-market quote. Secondary: Stock Analysis price field. CEF fallback: CEFConnect market price or NAV when available.',
     '52-Week High': 'Primary: Yahoo 52-week high. Secondary: Stock Analysis 52-week range. Fallback: maximum Yahoo adjusted close over the latest 252 trading observations.',
@@ -1476,6 +1488,7 @@ def load_fund_evergreen_cache():
         cache = seed_fund_evergreen_cache_from_workbook()
         if cache:
             FUND_EVERGREEN_CACHE_DIRTY = True
+    invalidate_unproven_expense_ratio_cache_entries(cache)
     FUND_EVERGREEN_CACHE = cache
     return FUND_EVERGREEN_CACHE
 
@@ -1499,14 +1512,51 @@ def get_cached_fund_metric(ticker, metric_name, max_age_days=None):
     raw_value = entry.get(metric_name, pd.NA)
     if is_missing_value(raw_value):
         return pd.NA
-    if max_age_days is None:
-        return raw_value
     meta = entry.get('_meta', {}) if isinstance(entry.get('_meta'), dict) else {}
     metric_meta = meta.get(metric_name, {}) if isinstance(meta.get(metric_name), dict) else {}
+    if metric_name == NET_EXPENSE_RATIO_METRIC and not has_complete_metric_provenance(metric_meta):
+        return pd.NA
+    if max_age_days is None:
+        return raw_value
     updated_at = metric_meta.get('updated_at')
     if is_cache_value_fresh(updated_at, max_age_days):
         return raw_value
     return pd.NA
+
+
+def has_complete_metric_provenance(metric_meta):
+    """Require attributable, observed data before trusting expense-ratio cache values."""
+    if not isinstance(metric_meta, dict):
+        return False
+    source = text_or_empty(metric_meta.get('source')).strip().lower()
+    observed_at = metric_meta.get('observed_at')
+    return (
+        bool(source)
+        and source not in CACHE_PROVENANCE_PLACEHOLDERS
+        and parse_iso_datetime(observed_at) is not None
+        and metric_meta.get('parser_version') == NET_EXPENSE_RATIO_CACHE_SCHEMA_VERSION
+    )
+
+
+def invalidate_unproven_expense_ratio_cache_entries(cache):
+    """Remove legacy expense ratios that lack source/date provenance."""
+    global FUND_EVERGREEN_CACHE_DIRTY
+    if not isinstance(cache, dict):
+        return
+    for entry in cache.values():
+        if not isinstance(entry, dict) or NET_EXPENSE_RATIO_METRIC not in entry:
+            continue
+        meta = entry.get('_meta', {}) if isinstance(entry.get('_meta'), dict) else {}
+        metric_meta = meta.get(NET_EXPENSE_RATIO_METRIC, {})
+        if has_complete_metric_provenance(metric_meta):
+            continue
+        entry.pop(NET_EXPENSE_RATIO_METRIC, None)
+        meta.pop(NET_EXPENSE_RATIO_METRIC, None)
+        if meta:
+            entry['_meta'] = meta
+        else:
+            entry.pop('_meta', None)
+        FUND_EVERGREEN_CACHE_DIRTY = True
 
 
 def get_cached_number_of_holdings_status(ticker):
@@ -1574,6 +1624,12 @@ def update_fund_evergreen_cache_entry(ticker, metrics):
                 if source_name and metric_meta.get('source') != source_name:
                     metric_meta['source'] = source_name
                     changed = True
+                if isinstance(refresh_info, dict):
+                    for metadata_key in ('observed_at', 'source_url', 'parser_version'):
+                        metadata_value = refresh_info.get(metadata_key)
+                        if not is_missing_value(metadata_value) and metric_meta.get(metadata_key) != metadata_value:
+                            metric_meta[metadata_key] = metadata_value
+                            changed = True
                 meta[metric_name] = metric_meta
     if meta:
         entry['_meta'] = meta
@@ -1608,7 +1664,7 @@ def load_fund_home_page_overrides():
     global FUND_HOME_PAGE_OVERRIDES
     if FUND_HOME_PAGE_OVERRIDES is not None:
         return FUND_HOME_PAGE_OVERRIDES
-    overrides = {}
+    overrides = dict(OFFICIAL_FUND_HOME_PAGE_OVERRIDES)
     if os.path.exists(FUND_HOME_PAGE_OVERRIDES_PATH):
         try:
             with open(FUND_HOME_PAGE_OVERRIDES_PATH, 'r', encoding='utf-8') as fh:
@@ -4600,6 +4656,10 @@ def extract_official_net_expense_ratio(home_page_url):
     text = extract_official_fund_source_text(home_page_url)
     search_blobs = [blob for blob in (html_text, text) if blob]
     patterns = (
+        # Vanguard embeds the authoritative value as e.g. "expenseRatio":"0.03%".
+        # Match that field before broad text patterns so a nearby stale display
+        # value cannot win.
+        (r'"expenseRatio"\s*:\s*"([0-9.]+)\s*%"', False),
         (r'"expenseRatio"\s*:\s*"([0-9.]+)"', False),
         (r'"annualReportExpenseRatio"\s*:\s*\{[^}]*"raw"\s*:\s*([0-9.]+)', True),
         (r'(?i)net\s+expense\s+ratio[^0-9]{0,40}([0-9.]+)\s*%', False),
@@ -5798,7 +5858,8 @@ def extract_fund_metrics(ticker, vehicle_type, portfolio_classification=pd.NA):
     cached_fund_name = first_present(get_cached_fund_metric(ticker, 'Fund Name'), pd.NA)
     cached_category = normalize_classification_candidate(get_cached_fund_metric(ticker, 'Category'))
     cached_segment = normalize_classification_candidate(get_cached_fund_metric(ticker, 'Segment'))
-    cached_expense_ratio = parse_percent(get_cached_fund_metric(ticker, 'Net Expense Ratio (%)', NET_EXPENSE_RATIO_CACHE_MAX_AGE_DAYS))
+    cached_expense_ratio = parse_percent(get_cached_fund_metric(ticker, NET_EXPENSE_RATIO_METRIC, NET_EXPENSE_RATIO_CACHE_MAX_AGE_DAYS))
+    cached_expense_metadata = get_cached_fund_metric_metadata(ticker, NET_EXPENSE_RATIO_METRIC)
     cached_benchmark = clean_benchmark_label(get_cached_fund_metric(ticker, 'Primary Benchmark'))
     cached_benchmark_ticker = first_present(get_cached_fund_metric(ticker, 'Benchmark Ticker'), pd.NA)
 
@@ -6029,22 +6090,56 @@ def extract_fund_metrics(ticker, vehicle_type, portfolio_classification=pd.NA):
     else:
         fund_name = cached_fund_name
 
-    if is_missing_value(cached_expense_ratio):
-        net_expense_ratio = first_present(
-            extract_official_net_expense_ratio(home_page_url),
-            first_present(
-                parse_percent(cef_rows.get('Total:')),
-                parse_percent(cef_rows.get('Management Fees')),
-            ) if is_cef_like else extract_yahoo_net_expense_ratio(yahoo_data),
-            extract_yahoo_net_expense_ratio(yahoo_data) if is_cef_like else first_present(
-                parse_percent(cef_rows.get('Total:')),
-                parse_percent(cef_rows.get('Management Fees')),
-            ),
-            parse_percent(barchart_field(barchart_overview, 'Management Fee')),
-            extract_morningstar_net_expense_ratio(ticker, vehicle_type, is_cef_like=is_cef_like),
-        )
-    else:
+    expense_source = 'unavailable'
+    expense_source_kind = 'source_fallback'
+    expense_attempts = []
+    expense_observed_at = None
+    expense_source_url = None
+    if not is_missing_value(cached_expense_ratio):
         net_expense_ratio = cached_expense_ratio
+        expense_source = text_or_empty(cached_expense_metadata.get('source')).strip() or 'unavailable'
+        expense_source_kind = 'persistent_cache'
+        expense_attempts = ['persistent fund cache']
+        expense_observed_at = cached_expense_metadata.get('observed_at')
+        expense_source_url = cached_expense_metadata.get('source_url')
+    else:
+        expense_candidates = [('Official issuer page', extract_official_net_expense_ratio(home_page_url))]
+        if is_cef_like:
+            expense_candidates.extend([
+                ('CEFConnect total expense ratio', parse_percent(cef_rows.get('Total:'))),
+                ('CEFConnect management fees', parse_percent(cef_rows.get('Management Fees'))),
+                ('Yahoo quoteSummary annual report expense ratio', extract_yahoo_net_expense_ratio(yahoo_data)),
+            ])
+        else:
+            expense_candidates.extend([
+                ('Yahoo quoteSummary annual report expense ratio', extract_yahoo_net_expense_ratio(yahoo_data)),
+                ('CEFConnect total expense ratio', parse_percent(cef_rows.get('Total:'))),
+                ('CEFConnect management fees', parse_percent(cef_rows.get('Management Fees'))),
+            ])
+        # Do not use Barchart's Management Fee as a net expense ratio; it can
+        # represent gross management fees and was a source of mislabeled data.
+        expense_candidates.append(
+            ('Morningstar fund page', extract_morningstar_net_expense_ratio(ticker, vehicle_type, is_cef_like=is_cef_like))
+        )
+        net_expense_ratio, expense_source, expense_attempts = select_first_source_value(expense_candidates)
+        if not is_missing_value(net_expense_ratio):
+            expense_observed_at = utc_now_iso()
+            expense_source_url = (
+                home_page_url
+                if expense_source == 'Official issuer page' and not is_missing_value(home_page_url)
+                else None
+            )
+        expense_source_kind = 'issuer' if expense_source == 'Official issuer page' else 'source_fallback'
+
+    record_fund_metric_source(
+        ticker,
+        NET_EXPENSE_RATIO_METRIC,
+        source=expense_source,
+        source_kind=expense_source_kind,
+        attempted_sources=expense_attempts,
+        observed_at=expense_observed_at,
+        source_url=expense_source_url,
+    )
 
     number_of_holdings, number_of_holdings_cache_update = resolve_number_of_holdings_with_cache(
         ticker,
@@ -6113,7 +6208,17 @@ def extract_fund_metrics(ticker, vehicle_type, portfolio_classification=pd.NA):
     }
 
     metrics['_metric_cache_updates'] = {
-        'Net Expense Ratio (%)': is_missing_value(cached_expense_ratio) and not is_missing_value(metrics.get('Net Expense Ratio (%)', pd.NA)),
+        NET_EXPENSE_RATIO_METRIC: {
+            'updated': (
+                is_missing_value(cached_expense_ratio)
+                and not is_missing_value(metrics.get(NET_EXPENSE_RATIO_METRIC, pd.NA))
+                and expense_source != 'unavailable'
+            ),
+            'source': expense_source,
+            'observed_at': expense_observed_at,
+            'source_url': expense_source_url,
+            'parser_version': NET_EXPENSE_RATIO_CACHE_SCHEMA_VERSION,
+        },
         'Number of Holdings': number_of_holdings_cache_update,
     }
 
@@ -6262,6 +6367,7 @@ def collect_metric_quality_report(requested_by_sheet, dataframes_by_sheet):
                         'value_present': _metric_present(value),
                         'source': 'untracked selection',
                         'source_kind': 'unknown',
+                        'source_url': None,
                         'observed_at': None,
                         'checked_at': utc_now_iso(),
                         'age_days': None,
@@ -6326,7 +6432,7 @@ def collect_metric_quality_report(requested_by_sheet, dataframes_by_sheet):
             }
 
     return {
-        'schema_version': 1,
+        'schema_version': 2,
         'run_id': os.environ.get('TICKER_RUN_ID'),
         'generated_at': utc_now_iso(),
         'summary': summary,
@@ -6339,7 +6445,7 @@ def save_metric_quality_report(report):
     atomic_write_json(METRIC_QUALITY_REPORT_PATH, report)
     fieldnames = [
         'sheet', 'ticker', 'metric', 'value_status', 'refresh_status',
-        'value_present', 'source', 'source_kind', 'observed_at', 'checked_at',
+        'value_present', 'source', 'source_kind', 'source_url', 'observed_at', 'checked_at',
         'age_days', 'dependencies', 'attempted_sources', 'error',
     ]
     buffer = io.StringIO()
@@ -6552,6 +6658,7 @@ def record_metric_provenance(
     dependencies=None,
     attempted_sources=None,
     error=None,
+    source_url=None,
 ):
     """Record one final metric decision for the quality report."""
     present = _metric_present(value)
@@ -6570,6 +6677,7 @@ def record_metric_provenance(
         'value_present': present,
         'source': source,
         'source_kind': source_kind,
+        'source_url': source_url,
         'observed_at': observed_at,
         'checked_at': utc_now_iso(),
         'age_days': None,
@@ -6589,12 +6697,24 @@ def record_metric_provenance(
     METRIC_PROVENANCE[(str(sheet_name), str(ticker).upper().strip(), str(metric_name))] = record
 
 
-def record_fund_metric_source(ticker, metric_name, *, source, source_kind='source_fallback', attempted_sources=None, error=None):
+def record_fund_metric_source(
+    ticker,
+    metric_name,
+    *,
+    source,
+    source_kind='source_fallback',
+    attempted_sources=None,
+    observed_at=None,
+    source_url=None,
+    error=None,
+):
     ticker_key = str(ticker).upper().strip()
     FUND_METRIC_SOURCE_PROVENANCE.setdefault(ticker_key, {})[str(metric_name)] = {
         'source': source,
         'source_kind': source_kind,
         'attempted_sources': attempted_sources or [],
+        'observed_at': observed_at,
+        'source_url': source_url,
         'error': error,
     }
 
@@ -6625,6 +6745,8 @@ def record_metrics_provenance(sheet_name, ticker, metrics, *, source, source_kin
             source=source_record.get('source', source),
             source_kind=source_record.get('source_kind', source_kind),
             attempted_sources=source_record.get('attempted_sources'),
+            observed_at=source_record.get('observed_at'),
+            source_url=source_record.get('source_url'),
             error=source_record.get('error'),
         )
     for metric_name, derived in RISK_METRIC_PROVENANCE.get(str(ticker).upper().strip(), {}).items():

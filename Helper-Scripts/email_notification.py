@@ -13,7 +13,8 @@ SENDER_EMAIL = get_env_setting('GMAIL_ADDRESS')
 RECEIVER_EMAIL = get_env_setting('NOTIFICATION_EMAIL')
 PASSWORD = (get_env_setting('GMAIL_APP_PASSWORD') or '').replace(' ', '')
 ALLOWED_EMAIL_RECIPIENTS = get_env_setting('ALLOWED_EMAIL_RECIPIENTS')
-DISABLE_EMAIL = str(get_env_setting('DISABLE_EMAIL', '1')).strip().lower() in {
+# Email is enabled by default; set DISABLE_EMAIL=1 explicitly to suppress delivery.
+DISABLE_EMAIL = str(get_env_setting('DISABLE_EMAIL', '0')).strip().lower() in {
     '1', 'true', 'yes', 'on',
 }
 SMTP_SERVER = 'smtp.gmail.com'

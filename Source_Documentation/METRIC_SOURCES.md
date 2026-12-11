@@ -280,12 +280,13 @@ Metrics follow a priority-based source hierarchy:
 - **Final:** Stock Analysis index tracked field
 
 ### Net Expense Ratio (%)
-- **Primary:** Evergreen fund-metric cache when populated and no older than 60 days; source lookups are used only when the cached value is missing or stale
+- **Primary:** Evergreen fund-metric cache only when no older than 60 days and accompanied by source/date provenance; legacy or workbook-seeded values without provenance are invalidated
 - **Fallback:** Official issuer page/factsheet expense-ratio field
 - **Secondary:** Yahoo annual report expense ratio when exposed
 - **CEF-specific:** CEFConnect expense ratio is used as an earlier fallback
-- **Tertiary:** Barchart expense field
 - **Final:** Morningstar expense-ratio text when available
+- **Excluded:** Barchart Management Fee is not treated as a net expense ratio because it may represent gross management fees
+- **Provenance:** Quality reports retain the selected source, source URL when available, observation time, cache age, and attempted-source order
 
 ### Assets Under Management (USD Billions)
 - **Primary:** Yahoo total assets

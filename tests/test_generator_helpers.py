@@ -14,6 +14,70 @@ import generate_key_financial_metrics as generator
 
 
 class GeneratorHelperTests(unittest.TestCase):
+    def test_official_expense_ratio_prefers_vanguard_structured_percent_field(self):
+        with patch.object(
+            generator,
+            'extract_official_fund_source_html',
+            return_value='..."expenseRatio":"0.03%"... Expense Ratio 0.2%',
+        ), patch.object(
+            generator,
+            'extract_official_fund_source_text',
+            return_value='Expense Ratio 0.2%',
+        ):
+            self.assertEqual(
+                generator.extract_official_net_expense_ratio('https://issuer.example/voo'),
+                0.03,
+            )
+
+    def test_expense_ratio_cache_requires_source_and_observation_provenance(self):
+        metric = generator.NET_EXPENSE_RATIO_METRIC
+        cache = {
+            'VTI': {
+                'Ticker': 'VTI',
+                metric: 0.2,
+                '_meta': {metric: {'updated_at': '2026-12-10T00:00:00+00:00'}},
+            },
+            'VOO': {
+                'Ticker': 'VOO',
+                metric: 0.03,
+                '_meta': {metric: {
+                    'updated_at': '2026-12-10T00:00:00+00:00',
+                    'observed_at': '2026-12-10T00:00:00+00:00',
+                    'source': 'Official issuer page',
+                    'parser_version': generator.NET_EXPENSE_RATIO_CACHE_SCHEMA_VERSION,
+                }},
+            },
+        }
+        with patch.object(generator, 'FUND_EVERGREEN_CACHE', cache):
+            self.assertTrue(generator.is_missing_value(
+                generator.get_cached_fund_metric('VTI', metric, 60)
+            ))
+            self.assertEqual(generator.get_cached_fund_metric('VOO', metric, 60), 0.03)
+
+    def test_unproven_expense_ratio_cache_entries_are_removed(self):
+        metric = generator.NET_EXPENSE_RATIO_METRIC
+        cache = {
+            'VTI': {
+                'Ticker': 'VTI',
+                metric: 0.2,
+                '_meta': {metric: {'updated_at': '2026-12-10T00:00:00+00:00'}},
+            },
+            'VOO': {
+                'Ticker': 'VOO',
+                metric: 0.03,
+                '_meta': {metric: {
+                    'updated_at': '2026-12-10T00:00:00+00:00',
+                    'observed_at': '2026-12-10T00:00:00+00:00',
+                    'source': 'Official issuer page',
+                    'parser_version': generator.NET_EXPENSE_RATIO_CACHE_SCHEMA_VERSION,
+                }},
+            },
+        }
+        with patch.object(generator, 'FUND_EVERGREEN_CACHE_DIRTY', False):
+            generator.invalidate_unproven_expense_ratio_cache_entries(cache)
+        self.assertNotIn(metric, cache['VTI'])
+        self.assertEqual(cache['VOO'][metric], 0.03)
+
     def test_latest_stock_price_uses_newest_timestamped_session(self):
         yahoo_data = {
             'price': {

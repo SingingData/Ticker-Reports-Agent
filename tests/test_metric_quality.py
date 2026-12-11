@@ -47,6 +47,30 @@ class MetricQualityTests(unittest.TestCase):
             'persistent_cache_fallback',
         )
 
+    def test_fund_metric_quality_retains_source_url_and_observation(self):
+        observed_at = '2026-12-10T00:00:00+00:00'
+        generator.record_fund_metric_source(
+            'VTI',
+            generator.NET_EXPENSE_RATIO_METRIC,
+            source='Official issuer page',
+            source_kind='issuer',
+            attempted_sources=['Official issuer page'],
+            observed_at=observed_at,
+            source_url='https://investor.vanguard.com/investment-products/etfs/profile/vti',
+        )
+        generator.record_metrics_provenance(
+            'Funds Summary',
+            'VTI',
+            {generator.NET_EXPENSE_RATIO_METRIC: 0.03},
+            source='fund extraction',
+        )
+        record = generator.METRIC_PROVENANCE[('Funds Summary', 'VTI', generator.NET_EXPENSE_RATIO_METRIC)]
+        self.assertEqual(record['source'], 'Official issuer page')
+        self.assertEqual(record['source_kind'], 'issuer')
+        self.assertEqual(record['observed_at'], observed_at)
+        self.assertIn('/vti', record['source_url'])
+        self.assertEqual(record['attempted_sources'], ['Official issuer page'])
+
     def test_source_selection_preserves_fallback_attempts(self):
         value, source, attempts = generator.select_first_source_value(
             [
@@ -119,7 +143,7 @@ class MetricQualityTests(unittest.TestCase):
                 loaded = json.load(handle)
             with open(csv_path, 'r', encoding='utf-8', newline='') as handle:
                 rows = list(csv.DictReader(handle))
-        self.assertEqual(loaded['schema_version'], 1)
+        self.assertEqual(loaded['schema_version'], 2)
         self.assertEqual(len(loaded['cells']), 1)
         self.assertEqual(rows[0]['ticker'], 'MSFT')
         self.assertEqual(rows[0]['value_status'], 'fresh')
