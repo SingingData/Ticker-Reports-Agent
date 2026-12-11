@@ -13,6 +13,8 @@ flowchart LR
 
 **Equities Metrics:** YTD Total Return (%),Trailing 1-Year Total Return (%),Last Calendar Year Total Return (%),Last 2 Calendar Years Annualized Total Return (%),Last 3 Calendar Years Annualized Total Return (%),Last 5 Calendar Years Annualized Total Return (%),Market Cap (USD Billions),"Revenue (TTM, USD Billions)",Revenue Growth (YoY %),Gross Margin (%),Operating Margin (%),Net Margin (%),EPS (Trailing),EPS (Forward),Price-to-Earnings (Trailing),Price-to-Earnings (Forward),PEG Ratio,Dividend Yield (%),Dividend Payout Ratio (%),Consensus Analyst Rating,Analyst Upgrades (Last 30 Days),Analyst Upgrades (Last 7 Calendar Days),Analyst Downgrades (Last 30 Days),Analyst Downgrades (Last 7 Calendar Days),Latest Stock Price,52-Week High,52-Week Low,Sector / Industry
 
+**Screenshots of example output:** 
+
 ## How to use:
 1. Clone the repository, install Python 3.11+ and the pinned packages with `pip install -r requirements.txt'
 2. Then create or edit `Inputs/individual_equity_list.txt` and `Inputs/funds_list.txt` with one ticker symbol per line.
