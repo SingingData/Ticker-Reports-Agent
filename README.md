@@ -13,7 +13,7 @@ flowchart LR
 ## How to use:
 1. Clone the repository, install Python 3.11+ and the pinned packages with `pip install -r requirements.txt'
 2. Then create or edit `Inputs/individual_equity_list.txt` and `Inputs/funds_list.txt` with one ticker symbol per line.
-3. Set up a local, uncommitted `.env` with your email address and app password (See the format example in dotenv_example.txt.  Replace `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD`with your email server and addresses), the recipient(s) in `NOTIFICATION_EMAIL`, the same recipient(s) in `ALLOWED_EMAIL_RECIPIENTS`, and `DISABLE_EMAIL=0`; leave email disabled while configuring if you prefer.
+3. Set up a local, uncommitted `.env` with your email address and app password (See the format example in dotenv_example.txt.  Replace `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD`with your email server and addresses), the recipient(s) in `NOTIFICATION_EMAIL`, the same recipient(s) in `ALLOWED_EMAIL_RECIPIENTS`, and `DISABLE_EMAIL=0`; leave email disabled while configuring if you prefer.  Set up your SEC data account in order to pull SEC data and record user name and email in the .env file.
 4. Run `./run.sh` once to test it.
 5. Once it runs successfully then schedule that command with your harness or automation tool at the cadence you want.
 6. The generated workbooks are written to `Outputs/Workbooks/`
