@@ -18,7 +18,6 @@ flowchart LR
 <table>
   <tr>
     <td><img src="fund-image.png" alt="Fund metrics example"></td>
-    <td><img src="equity-image.png" alt="Equity metrics example"></td>
   </tr>
 </table>
 
