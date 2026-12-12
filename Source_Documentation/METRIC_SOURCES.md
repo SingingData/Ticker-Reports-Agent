@@ -109,9 +109,10 @@ Metrics follow a priority-based source hierarchy:
 - **Tertiary:** Alpha Vantage overview when configured
 
 ### Latest Stock Price
-- **Primary:** Newest timestamped Yahoo regular-market, pre-market, or post-market quote
+- **Primary:** Yahoo regular-session price or previous close
+- **Fallback:** Post-market or pre-market quote only when no regular-session value is available
 - **Secondary:** Finviz current price
-- **Fallback:** Stock Analysis price field when Yahoo is unavailable
+- **Final fallback:** Stock Analysis price field when Yahoo is unavailable
 - **Display:** USD with two decimal places
 
 ### Price-to-Earnings (Forward)
@@ -120,10 +121,10 @@ Metrics follow a priority-based source hierarchy:
 - **Tertiary:** Finnhub-derived forward P/E from price and EPS estimate when configured
 
 ### PEG Ratio
-- **Primary:** Yahoo PEG ratio
-- **Secondary:** Finviz PEG ratio
-- **Tertiary:** Finnhub-derived PEG from forward P/E and EPS estimate growth when configured
-- **Note:** Allow N/A when the ratio is not meaningful
+- **Primary:** Finnhub-derived forward P/E divided by annual EPS-estimate growth when configured
+- **Secondary:** Yahoo PEG ratio
+- **Tertiary:** Finviz PEG ratio
+- **Note:** Negative or zero valuation inputs are reported as `N/M`; unavailable source data remains blank
 
 ### Dividend Yield (%)
 - **Primary:** Yahoo dividend yield
@@ -214,12 +215,14 @@ Metrics follow a priority-based source hierarchy:
 ### Analyst Upgrades (Last 7 Calendar Days)
 - **Primary:** Yahoo upgrade/downgrade history
 - **Calculation:** Count upgrades in trailing 7 calendar days
+- **Missing-value rule:** An explicitly empty Yahoo history means confirmed zero; an absent or malformed history means N/A
 - **Secondary:** Finviz unavailable
 - **Tertiary:** None
 
 ### Analyst Downgrades (Last 7 Calendar Days)
 - **Primary:** Yahoo upgrade/downgrade history
 - **Calculation:** Count downgrades in trailing 7 calendar days
+- **Missing-value rule:** An explicitly empty Yahoo history means confirmed zero; an absent or malformed history means N/A
 - **Secondary:** Finviz unavailable
 - **Tertiary:** None
 
@@ -273,11 +276,12 @@ Metrics follow a priority-based source hierarchy:
 - **Final:** Yahoo segment/focus label when exposed
 
 ### Primary Benchmark
-- **Primary:** Evergreen fund-metric cache when populated; source lookups are used only when the cached value is missing
+- **Primary:** Evergreen fund-metric cache when populated and canonicalized
 - **Fallback:** Official issuer page/factsheet benchmark or underlying-index text
 - **Secondary:** Yahoo benchmark/index field
 - **Tertiary:** Morningstar benchmark/category-index text
 - **Final:** Stock Analysis index tracked field
+- **Validation:** Generic labels such as `performance.chart.index` are rejected; known ticker identities are canonicalized and ETF comparison proxies are stored separately
 
 ### Net Expense Ratio (%)
 - **Primary:** Evergreen fund-metric cache only when no older than 60 days and accompanied by source/date provenance; legacy or workbook-seeded values without provenance are invalidated
@@ -290,12 +294,13 @@ Metrics follow a priority-based source hierarchy:
 
 ### Assets Under Management (USD Billions)
 - **Primary:** Yahoo total assets
-- **Calculation:** Reported total assets / 1B, then rounded to the nearest whole USD billion for workbook display
+- **Calculation:** Reported total assets / 1B, preserving source precision to one decimal in workbook display
 - **Secondary:** CEFConnect total common assets / exposure
 - **Tertiary:** Barchart or Stock Analysis assets
 
 ### Latest Price
-- **Primary:** Newest timestamped Yahoo pre-market, regular-market, or post-market quote
+- **Primary:** Yahoo regular-session price or previous close
+- **Fallback:** Post-market or pre-market quote only when no regular-session value is available
 - **Secondary:** Stock Analysis price field
 - **CEF fallback:** CEFConnect market price or NAV when available
 - **Display:** USD with two decimal places
@@ -447,11 +452,6 @@ Metrics follow a priority-based source hierarchy:
 - **Calculation:** Mean of the most recent 30 trading days divided by 1,000 and rounded
 - **Secondary:** CEFConnect average daily volume shares
 - **Tertiary:** Stock Analysis volume
-
-### Bid-Ask Spread (30-Day, %)
-- **Primary:** Official issuer fund page/factsheet labels (30-day bid/ask spread variants)
-- **Calculation:** Normalized published 30-day spread percent
-- **Final:** Blank when no official published value is available
 
 ### Effective Duration
 - **Primary:** Official issuer fund page/factsheet

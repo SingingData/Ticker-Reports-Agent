@@ -14,6 +14,80 @@ import generate_key_financial_metrics as generator
 
 
 class GeneratorHelperTests(unittest.TestCase):
+    def test_annualized_return_rejects_history_before_asset_inception(self):
+        index = pd.date_range('2023-12-01', '2026-12-01', freq='MS')
+        series = pd.Series(range(len(index)), index=index, dtype='float64') + 100.0
+        self.assertTrue(generator.is_missing_value(
+            generator.compute_trailing_annualized_return_from_series(
+                series,
+                years=3,
+                asset_start_date='2024-03-19',
+            )
+        ))
+
+    def test_ytd_return_does_not_substitute_since_inception_return(self):
+        index = pd.date_range('2026-03-01', '2026-12-01', freq='MS')
+        series = pd.Series(range(len(index)), index=index, dtype='float64') + 100.0
+        self.assertTrue(generator.is_missing_value(
+            generator.compute_ytd_return_from_series(series, asset_start_date='2026-03-01')
+        ))
+
+    def test_spcx_uses_since_inception_return_for_ytd_only(self):
+        index = pd.to_datetime(['2026-06-12', '2026-09-30', '2026-12-11'])
+        series = pd.Series([100.0, 125.0, 140.0], index=index)
+        metrics = generator.compute_equity_return_metrics_from_series(
+            series,
+            asset_start_date='2026-06-12',
+            ticker='SPCX',
+        )
+        self.assertAlmostEqual(metrics['YTD Total Return (%)'], 40.0)
+        self.assertTrue(generator.is_missing_value(metrics['Trailing 1-Year Total Return (%)']))
+
+    def test_non_spcx_does_not_use_since_inception_return_for_ytd(self):
+        index = pd.to_datetime(['2026-06-12', '2026-09-30', '2026-12-11'])
+        series = pd.Series([100.0, 125.0, 140.0], index=index)
+        metrics = generator.compute_equity_return_metrics_from_series(
+            series,
+            asset_start_date='2026-06-12',
+            ticker='ABC',
+        )
+        self.assertTrue(generator.is_missing_value(metrics['YTD Total Return (%)']))
+
+    def test_primary_benchmark_is_canonicalized_without_confusing_proxy(self):
+        self.assertEqual(
+            generator.canonical_primary_benchmark('EMXC', 'MSCI Emerging Markets ex China'),
+            'MSCI Emerging Markets ex China Index',
+        )
+        self.assertEqual(
+            generator.canonical_primary_benchmark('SCHD', 'Dow Jones U.S. Dividend 100'),
+            'Dow Jones U.S. Dividend 100 Index',
+        )
+        self.assertTrue(generator.is_missing_value(
+            generator.canonical_primary_benchmark('SCHD', 'Morningstar Category Index')
+        ))
+
+    def test_requested_fund_benchmarks_use_canonical_identities_and_reject_generic_labels(self):
+        expected = {
+            'SGOV': 'ICE 0-3 Month US Treasury Securities Index',
+            'VOO': 'S&P 500 Index',
+            'VTI': 'CRSP US Total Market Index',
+            'AVEM': 'MSCI Emerging Markets Investable Market Index',
+            'AVDV': 'MSCI World ex-USA Small Cap Index',
+            'AVXC': 'MSCI Emerging Markets ex China IMI Index',
+        }
+        for ticker, benchmark in expected.items():
+            self.assertEqual(
+                generator.canonical_primary_benchmark(ticker, benchmark.replace(' Index', '')),
+                benchmark,
+            )
+            self.assertTrue(generator.is_missing_value(
+                generator.canonical_primary_benchmark(ticker, 'performance.chart.index')
+            ))
+
+    def test_benchmark_proxy_map_normalizes_ticker_case(self):
+        self.assertEqual(generator.benchmark_proxy_ticker('sgov', pd.NA), 'BIL')
+        self.assertEqual(generator.benchmark_proxy_ticker('avdv', pd.NA), 'VSS')
+
     def test_official_expense_ratio_prefers_vanguard_structured_percent_field(self):
         with patch.object(
             generator,
@@ -78,7 +152,7 @@ class GeneratorHelperTests(unittest.TestCase):
         self.assertNotIn(metric, cache['VTI'])
         self.assertEqual(cache['VOO'][metric], 0.03)
 
-    def test_latest_stock_price_uses_newest_timestamped_session(self):
+    def test_latest_stock_price_prefers_regular_session_over_extended_hours(self):
         yahoo_data = {
             'price': {
                 'regularMarketPrice': {'raw': 100.0},
@@ -89,16 +163,54 @@ class GeneratorHelperTests(unittest.TestCase):
                 'preMarketTime': {'raw': 900},
             }
         }
-        self.assertEqual(generator.extract_latest_stock_price(yahoo_data), 101.25)
+        self.assertEqual(generator.extract_latest_stock_price(yahoo_data), 100.0)
 
-    def test_latest_stock_price_defaults_to_regular_price_without_timestamps(self):
+    def test_latest_stock_price_uses_previous_close_when_regular_price_is_missing(self):
         yahoo_data = {
             'price': {
-                'regularMarketPrice': {'raw': 100.0},
                 'postMarketPrice': {'raw': 101.25},
-            }
+                'preMarketPrice': {'raw': 99.5},
+            },
+            'summaryDetail': {'previousClose': {'raw': 100.0}},
         }
         self.assertEqual(generator.extract_latest_stock_price(yahoo_data), 100.0)
+
+    def test_empty_yahoo_analyst_history_is_confirmed_zero(self):
+        yahoo_data = {
+            'upgradeDowngradeHistoryLatest': {'history': []},
+            'financialData': {'recommendationKey': 'buy'},
+        }
+        with patch.object(
+            generator,
+            'extract_equity_return_metrics',
+            return_value=({}, {}),
+        ):
+            metrics = generator.extract_equity_metrics('NVDA', yahoo_data=yahoo_data)
+        for metric in (
+            'Analyst Upgrades (Last 30 Days)',
+            'Analyst Upgrades (Last 7 Calendar Days)',
+            'Analyst Downgrades (Last 30 Days)',
+            'Analyst Downgrades (Last 7 Calendar Days)',
+        ):
+            self.assertEqual(metrics[metric], 0)
+
+    def test_analyst_actions_use_calendar_day_cutoff(self):
+        cutoff_date = generator.datetime.now(generator.timezone.utc).date() - generator.timedelta(days=30)
+        event_timestamp = generator.datetime(
+            cutoff_date.year,
+            cutoff_date.month,
+            cutoff_date.day,
+            23,
+            59,
+            tzinfo=generator.timezone.utc,
+        ).timestamp()
+        self.assertEqual(
+            generator.count_analyst_actions(
+                [{'epochGradeDate': event_timestamp, 'action': 'down'}],
+                30,
+            ),
+            (0, 1),
+        )
 
     def test_analyst_actions_use_latest_yahoo_history_field(self):
         history = [
@@ -165,7 +277,7 @@ class GeneratorHelperTests(unittest.TestCase):
         }
         metrics = generator.extract_fund_price_metrics(yahoo_data)
         self.assertEqual(metrics, {
-            'Latest Price': 101.25,
+            'Latest Price': 100.0,
             '52-Week High': 120.0,
             '52-Week Low': 80.0,
         })
@@ -190,8 +302,61 @@ class GeneratorHelperTests(unittest.TestCase):
         }
         with patch.object(generator, 'extract_equity_return_metrics', return_value=({}, {})):
             metrics = generator.extract_equity_metrics('AAA', yahoo_data=yahoo_data)
-        self.assertEqual(metrics['Latest Stock Price'], 101.25)
+        self.assertEqual(metrics['Latest Stock Price'], 100.0)
 
+
+    def test_negative_equity_valuation_is_reported_as_not_meaningful(self):
+        primary = {
+            'Price-to-Earnings (Trailing)': pd.NA,
+            'Price-to-Earnings (Forward)': -521.98,
+            'PEG Ratio': pd.NA,
+        }
+        with patch.object(generator, 'extract_equity_secondary_metrics_from_finviz', return_value={}), \
+                patch.object(generator, 'extract_equity_tertiary_metrics_from_finnhub', return_value={}), \
+                patch.object(generator, 'extract_equity_tertiary_metrics_from_alpha_vantage', return_value={}), \
+                patch.object(generator, 'extract_equity_tertiary_metrics_from_edgar', return_value={}):
+            metrics, _ = generator.apply_equity_validation_rules(
+                'NTRA', primary, yahoo_data={'price': {}}
+            )
+        self.assertEqual(metrics['Price-to-Earnings (Forward)'], generator.NOT_MEANINGFUL_VALUE)
+        self.assertEqual(metrics['PEG Ratio'], generator.NOT_MEANINGFUL_VALUE)
+
+    def test_finnhub_peg_is_preferred_when_available(self):
+        primary = {'PEG Ratio': 2.0}
+        with patch.object(generator, 'extract_equity_secondary_metrics_from_finviz', return_value={'PEG Ratio': 1.5}), \
+                patch.object(generator, 'extract_equity_tertiary_metrics_from_finnhub', return_value={'PEG Ratio': 0.8}), \
+                patch.object(generator, 'extract_equity_tertiary_metrics_from_alpha_vantage', return_value={}), \
+                patch.object(generator, 'extract_equity_tertiary_metrics_from_edgar', return_value={}):
+            metrics, notes = generator.apply_equity_validation_rules(
+                'MSFT', primary, yahoo_data={'price': {}}
+            )
+        self.assertEqual(metrics['PEG Ratio'], 0.8)
+        self.assertIn('standardized', notes[('PEG Ratio', 'MSFT')].lower())
+
+    def test_fred_failure_does_not_erase_max_drawdown(self):
+        index = pd.date_range('2015-01-31', '2026-01-31', freq='ME')
+        series = pd.Series(100.0 + pd.Series(range(len(index)), index=index), index=index)
+        with patch.object(generator, 'fetch_yahoo_adjusted_close_series', return_value=series), \
+                patch.object(generator, 'compute_monthly_risk_free_rate_series', side_effect=RuntimeError('FRED unavailable')):
+            metrics = generator.compute_fund_risk_metrics(
+                'AAA', pd.NA, asset_start_date='2010-01-01'
+            )
+        self.assertFalse(generator.is_missing_value(metrics['Max Drawdown (%)']))
+        self.assertTrue(generator.is_missing_value(metrics['Sharpe Ratio']))
+        self.assertTrue(generator.is_missing_value(metrics['Sortino Ratio']))
+
+    def test_fresh_holdings_cache_reports_provenance(self):
+        with patch.object(
+            generator,
+            'get_cached_number_of_holdings_status',
+            return_value={'fresh': True, 'value': 123},
+        ):
+            value, update = generator.resolve_number_of_holdings_with_cache(
+                'AAA', pd.NA, {}, {}, 'ETF'
+            )
+        self.assertEqual(value, 123)
+        self.assertEqual(update['source'], 'persistent fund cache')
+        self.assertEqual(update['attempted_sources'], ['persistent fund cache'])
 
     def test_main_run_writes_valid_manifest_after_pipeline_success(self):
         with tempfile.TemporaryDirectory() as repo_dir:

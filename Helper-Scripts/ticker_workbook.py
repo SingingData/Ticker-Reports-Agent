@@ -105,7 +105,6 @@ def format_workbook_sheet(
 
     if benchmark_row:
         max_content_len = 0
-        benchmark_max_chars = 40
         for cell in worksheet[benchmark_row]:
             if cell.column == 1:
                 cell.alignment = Alignment(horizontal='left', wrap_text=True, vertical='top')
@@ -114,9 +113,8 @@ def format_workbook_sheet(
             else:
                 cell.alignment = Alignment(horizontal='center', wrap_text=True, vertical='top')
             if cell.value and first_data_col <= cell.column <= last_data_col:
-                original_value = str(cell.value)
-                if len(original_value) > benchmark_max_chars:
-                    cell.value = original_value[:benchmark_max_chars]
+                # Never truncate authoritative benchmark names; the source
+                # identity must remain auditable in the workbook.
                 max_content_len = max(max_content_len, len(str(cell.value)))
         lines_needed = max(1, (max_content_len // int(ticker_col_width)) + 1)
         worksheet.row_dimensions[benchmark_row].height = max(15, lines_needed * 15)

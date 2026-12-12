@@ -199,7 +199,7 @@ def _metric_number_format(header):
     metric = str(header).strip()
     if metric == 'Alpha':
         return '0.00%'
-    if metric in {'Net Expense Ratio (%)', 'Gross Expense Ratio (%)', 'Bid-Ask Spread (30-Day, %)'}:
+    if metric in {'Net Expense Ratio (%)', 'Gross Expense Ratio (%)'}:
         return '0.00%'
     if metric in {
         'Market Cap (USD Billions)',
@@ -208,7 +208,7 @@ def _metric_number_format(header):
     }:
         return '$#,##0'
     if metric == 'Assets Under Management (USD Billions)':
-        return '0'
+        return '0.0'
     if metric in {
         'EPS (Trailing)',
         'EPS (Forward)',
@@ -757,7 +757,9 @@ def transpose_workbook(source_path: str, target_path: str) -> str:
             assets_col = header_to_col.get('Assets Under Management (USD Billions)')
             distribution_col = header_to_col.get('Distribution Yield (%)')
             placement_anchor_col = distribution_col or header_to_col.get(
-                'Relative Return vs Benchmark (%)'
+                'Tracking Difference vs Benchmark (1-Year, %)'
+            ) or header_to_col.get(
+                'Primary Benchmark'
             )
 
             if fund_name_col and assets_col and placement_anchor_col:

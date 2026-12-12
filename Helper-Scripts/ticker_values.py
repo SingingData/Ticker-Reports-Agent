@@ -99,22 +99,49 @@ def parse_compact_number(value):
         return pd.NA
 
 
+def parse_date_to_timestamp(value):
+    """Parse a source date while retaining day-level precision when available."""
+    if is_missing_value(value):
+        return pd.NaT
+    if isinstance(value, pd.Timestamp):
+        return value.tz_localize(None) if value.tzinfo is not None else value
+    if isinstance(value, datetime):
+        return pd.Timestamp(value.replace(tzinfo=None))
+    if isinstance(value, (int, float)) and not pd.isna(value):
+        try:
+            return pd.Timestamp(datetime.fromtimestamp(float(value))).normalize()
+        except (OverflowError, OSError, ValueError):
+            return pd.NaT
+    text = str(value).strip()
+    if not text or text.lower() in {'n/a', 'na', '-', '—'}:
+        return pd.NaT
+    for fmt in (
+        '%b %d, %Y', '%B %d, %Y', '%m/%d/%Y', '%m/%d/%y',
+        '%Y-%m-%d', '%Y-%m-%dT%H:%M:%S%z', '%b-%Y', '%B-%Y',
+    ):
+        try:
+            return pd.Timestamp(datetime.strptime(text, fmt)).normalize()
+        except ValueError:
+            continue
+    try:
+        parsed = pd.to_datetime(text, errors='coerce')
+        if pd.isna(parsed):
+            return pd.NaT
+        parsed = pd.Timestamp(parsed)
+        return parsed.tz_localize(None).normalize() if parsed.tzinfo is not None else parsed.normalize()
+    except (TypeError, ValueError):
+        return pd.NaT
+
+
 def parse_date_to_mon_year(value):
     if is_missing_value(value):
         return pd.NA
-    if isinstance(value, (int, float)) and not pd.isna(value):
-        try:
-            return datetime.fromtimestamp(float(value)).strftime('%b-%Y')
-        except (OverflowError, OSError, ValueError):
-            return pd.NA
     text = str(value).strip()
     if not text or text.lower() in {'n/a', 'na', '-', '—'}:
         return pd.NA
-    for fmt in ('%b %d, %Y', '%B %d, %Y', '%m/%d/%Y', '%m/%d/%y', '%Y-%m-%d', '%Y-%m-%dT%H:%M:%S%z'):
-        try:
-            return datetime.strptime(text, fmt).strftime('%b-%Y')
-        except ValueError:
-            continue
+    parsed = parse_date_to_timestamp(value)
+    if not pd.isna(parsed):
+        return parsed.strftime('%b-%Y')
     return text
 
 

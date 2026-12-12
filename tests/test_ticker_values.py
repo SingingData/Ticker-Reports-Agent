@@ -5,6 +5,8 @@ import pandas as pd
 from ticker_values import (
     first_present,
     is_missing_value,
+    parse_date_to_mon_year,
+    parse_date_to_timestamp,
     parse_number,
     parse_percent,
     safe_div,
@@ -18,6 +20,11 @@ class TickerValuesTests(unittest.TestCase):
         self.assertEqual(text_or_empty(pd.NA), '')
         self.assertIs(safe_div(pd.NA, 2), pd.NA)
         self.assertEqual(first_present(pd.NA, '', 'fallback'), 'fallback')
+
+    def test_date_parser_preserves_precision_and_display_format(self):
+        parsed = parse_date_to_timestamp('2024-03-19')
+        self.assertEqual(parsed.strftime('%Y-%m-%d'), '2024-03-19')
+        self.assertEqual(parse_date_to_mon_year('2024-03-19'), 'Mar-2024')
 
     def test_numeric_parsers_preserve_display_units(self):
         self.assertEqual(parse_number('$1,234.50'), 1234.5)

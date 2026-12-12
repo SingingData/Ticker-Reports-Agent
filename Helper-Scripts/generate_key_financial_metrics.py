@@ -49,6 +49,7 @@ from ticker_values import (
     parse_billions,
     parse_compact_number,
     parse_date_to_mon_year,
+    parse_date_to_timestamp,
     parse_number,
     parse_percent,
     round_numeric_value,
@@ -234,6 +235,9 @@ YAHOO_TICKER_ALIASES = {
 }
 
 BENCHMARK_PROXY_BY_TICKER = {
+    'AVDV': 'VSS',
+    'AVEM': 'IEMG',
+    'AVXC': 'IEMG',
     'BBJP': 'EWJ',
     'BND': 'AGG',
     'BUG': 'CIBR',
@@ -252,6 +256,7 @@ BENCHMARK_PROXY_BY_TICKER = {
     'OIH': 'IEZ',
     'PPH': 'XPH',
     'SCHD': 'VIG',
+    'SGOV': 'BIL',
     'URA': 'NLR',
     'VCIT': 'IGIB',
     'VCSH': 'IGSB',
@@ -262,6 +267,39 @@ BENCHMARK_PROXY_BY_TICKER = {
     'VPU': 'XLU',
     'VTI': 'ITOT',
     'VWO': 'IEMG',
+}
+
+# Canonical primary tracking-index identities. These are deliberately separate
+# from BENCHMARK_PROXY_BY_TICKER: an investable proxy is not the index itself.
+PRIMARY_BENCHMARK_CANONICAL_BY_TICKER = {
+    'AVDV': 'MSCI World ex-USA Small Cap Index',
+    'AVEM': 'MSCI Emerging Markets Investable Market Index',
+    'AVXC': 'MSCI Emerging Markets ex China IMI Index',
+    'BBJP': 'Morningstar Japan Target Market Exposure Index',
+    'BUG': 'Indxx Cybersecurity Index',
+    'EMXC': 'MSCI Emerging Markets ex China Index',
+    'FLLA': 'FTSE Latin America RIC Capped Index',
+    'FRDM': 'Life + Liberty Freedom 100 Emerging Markets Index',
+    'SCHD': 'Dow Jones U.S. Dividend 100 Index',
+    'SGOV': 'ICE 0-3 Month US Treasury Securities Index',
+    'VTI': 'CRSP US Total Market Index',
+    'VOO': 'S&P 500 Index',
+}
+PRIMARY_BENCHMARK_SCHEMA_VERSION = 2
+BENCHMARK_PROXY_EXACTNESS_BY_TICKER = {
+    # These ETFs are comparison instruments, not the named primary indexes.
+    'AVDV': 'non_exact',
+    'AVEM': 'non_exact',
+    'AVXC': 'non_exact',
+    'BBJP': 'non_exact',
+    'BUG': 'non_exact',
+    'EMXC': 'non_exact',
+    'FLLA': 'non_exact',
+    'FRDM': 'non_exact',
+    'SCHD': 'non_exact',
+    'SGOV': 'non_exact',
+    'VTI': 'non_exact',
+    'VOO': 'non_exact',
 }
 
 BENCHMARK_PROXY_BY_LABEL = {
@@ -450,7 +488,6 @@ FUNDS_SUMMARY_CORE_ROWS = [
     'Distribution Yield (%)',
     'SEC Yield (%)',
     '12-Month Yield (%)',
-    'Relative Return vs Benchmark (%)',
     'Tracking Difference vs Benchmark (1-Year, %)',
     'Primary Benchmark',
     'Benchmark Ticker',
@@ -472,7 +509,6 @@ FUNDS_SUMMARY_TRAILING_ROWS = [
 
 FUNDS_SUMMARY_ETF_ONLY_ROWS = [
     'Average Daily Volume (30-Day, k\'s)',
-    'Bid-Ask Spread (30-Day, %)',
 ]
 
 FUNDS_SUMMARY_PRICE_ROWS = [
@@ -549,6 +585,7 @@ CURRENCY_WHOLE_METRICS = {
 }
 
 ONE_DECIMAL_NUMBER_METRICS = {
+    'Assets Under Management (USD Billions)',
     'Price-to-Earnings (Trailing)',
     'Price-to-Earnings (Forward)',
     'PEG Ratio',
@@ -557,8 +594,13 @@ ONE_DECIMAL_NUMBER_METRICS = {
     'Sortino Ratio',
 }
 
-WHOLE_NUMBER_METRICS = {
-    'Assets Under Management (USD Billions)',
+WHOLE_NUMBER_METRICS = set()
+
+NOT_MEANINGFUL_VALUE = 'N/M'
+VALUATION_METRICS = {
+    'Price-to-Earnings (Trailing)',
+    'Price-to-Earnings (Forward)',
+    'PEG Ratio',
 }
 
 WHOLE_NUMBER_PERCENT_METRICS = {
@@ -698,7 +740,7 @@ EQUITY_SOURCE_LOGIC = {
     'EPS (Forward)': 'Primary: Yahoo forward EPS estimate. Secondary: Finviz-derived forward EPS from price and forward P/E. Tertiary validation: Finnhub annual EPS estimate when configured.',
     'Price-to-Earnings (Trailing)': 'Primary: Yahoo quote/valuation fields. Secondary: Finviz P/E. Tertiary validation: Alpha Vantage overview when configured.',
     'Price-to-Earnings (Forward)': 'Primary: Yahoo forward P/E. Secondary: Finviz forward P/E. Tertiary validation: Finnhub-derived forward P/E from price and EPS estimate when configured.',
-    'PEG Ratio': 'Primary: Yahoo PEG ratio. Secondary: Finviz PEG ratio. Tertiary validation: Finnhub-derived PEG from forward P/E and EPS estimate growth when configured. Allow N/A when the ratio is not meaningful.',
+    'PEG Ratio': 'Primary: Finnhub-derived forward P/E divided by annual EPS-estimate growth when configured; secondary Yahoo PEG ratio; tertiary Finviz PEG ratio. Negative or zero valuation inputs are reported as N/M; missing source data remains blank.',
     'Dividend Yield (%)': 'Primary: Yahoo dividend yield. Secondary: Finviz dividend yield. Tertiary validation: Alpha Vantage overview when configured.',
     'Dividend Payout Ratio (%)': 'Primary: Yahoo payoutRatio. Calc: decimal converted to percent display. Secondary: Finviz payout ratio. Tertiary validation: Alpha Vantage overview when configured.',
     'YTD Total Return (%)': 'Primary: Yahoo daily adjusted close. Calc: latest adjusted close versus the last trading day before Jan 1 of the current year. Fallback: Alpha Vantage daily adjusted close when configured.',
@@ -720,7 +762,7 @@ EQUITY_SOURCE_LOGIC = {
     'Analyst Upgrades (Last 30 Days)': 'Primary: Yahoo upgrade/downgrade history. Calc: count upgrades in trailing 30 days. Secondary: Finviz unavailable. Tertiary validation: none.',
     'Analyst Downgrades (Last 30 Days)': 'Primary: Yahoo upgrade/downgrade history. Calc: count downgrades in trailing 30 days. Secondary: Finviz unavailable. Tertiary validation: none.',
     'Consensus Analyst Rating': 'Primary: Yahoo recommendation key. Calc: formatted text label. Secondary: Finviz recommendation score mapped to text. Tertiary validation: Finnhub recommendation trend when configured.',
-    'Latest Stock Price': 'Primary: newest timestamped Yahoo pre-market, regular-market, or post-market quote. Secondary: Finviz price. Fallback: Stock Analysis price field when Yahoo is unavailable.',
+    'Latest Stock Price': 'Primary: Yahoo regular-session price/previous close. Fallback: post-market or pre-market quote only when no regular-session value is available. Secondary: Finviz price. Final fallback: Stock Analysis price field.',
     '52-Week High': 'Primary: Yahoo 52-week high. Secondary: Finviz-derived 52-week high from price and percent-off-high. Tertiary validation: Alpha Vantage overview when configured.',
     '52-Week Low': 'Primary: Yahoo 52-week low. Secondary: Finviz-derived 52-week low from price and percent-off-low. Tertiary validation: Alpha Vantage overview when configured.',
 }
@@ -731,8 +773,8 @@ FUNDS_SOURCE_LOGIC = {
     'Segment': 'Primary: evergreen fund-metric cache when populated; source lookups are used only when the cached value is missing. Fallback: Stock Analysis segment/region label for ETFs/funds; for CEFs, CEFConnect segment split or geographic/focus label is primary. Official issuer page/factsheet may fill gaps when cache is missing. Final fallback: Yahoo segment/focus label when exposed.',
     'Primary Benchmark': 'Primary: evergreen fund-metric cache when populated; source lookups are used only when the cached value is missing. Fallback: official issuer page/factsheet benchmark or underlying-index text, then Yahoo benchmark/index field, Morningstar benchmark/category-index text, then Stock Analysis index tracked field.',
     'Net Expense Ratio (%)': 'Primary: evergreen fund-metric cache only when it is no older than 60 days and includes source/date provenance. Fallback: official issuer page/factsheet expense-ratio field, then Yahoo annual report expense ratio when exposed. For CEFs, CEFConnect expense ratio is used as an earlier fallback. Final fallback: Morningstar expense-ratio text when available; Barchart management fees are not treated as net expense ratios.',
-    'Assets Under Management (USD Billions)': 'Primary: Yahoo total assets. Calc: reported total assets / 1B, then rounded to the nearest whole USD billion for workbook display. Secondary: CEFConnect total common assets / exposure. Tertiary fallback: Barchart or Stock Analysis assets.',
-    'Latest Price': 'Primary: newest timestamped Yahoo pre-market, regular-market, or post-market quote. Secondary: Stock Analysis price field. CEF fallback: CEFConnect market price or NAV when available.',
+    'Assets Under Management (USD Billions)': 'Primary: Yahoo total assets. Calc: reported total assets / 1B, preserving source precision to one decimal in workbook display. Secondary: CEFConnect total common assets / exposure. Tertiary fallback: Barchart or Stock Analysis assets.',
+    'Latest Price': 'Primary: Yahoo regular-session price/previous close. Fallback: post-market or pre-market quote only when no regular-session value is available. Secondary: Stock Analysis price field. CEF fallback: CEFConnect market price or NAV when available.',
     '52-Week High': 'Primary: Yahoo 52-week high. Secondary: Stock Analysis 52-week range. Fallback: maximum Yahoo adjusted close over the latest 252 trading observations.',
     '52-Week Low': 'Primary: Yahoo 52-week low. Secondary: Stock Analysis 52-week range. Fallback: minimum Yahoo adjusted close over the latest 252 trading observations.',
     'Number of Holdings': 'Primary: evergreen fund-metric cache when populated and no older than 60 days; if older than 60 days, source lookups refresh it, with cached value retained as a fallback through 120 days when no source returns a value. Source fallback: official issuer holdings/factsheet holdings-count field, then Yahoo direct holdings-count field for ETFs or CEFConnect for CEF-like funds, then ETF Database ETF page, then Morningstar holdings-count text when available. Fallback: blank.',
@@ -759,7 +801,6 @@ FUNDS_SOURCE_LOGIC = {
     'Portfolio-Weighted P/E Ratio (Trailing)': f'Primary: official issuer fund page/factsheet portfolio valuation labels when available. Secondary: holdings-weighted estimate using Yahoo constituent trailing P/E values with covered-weight normalization; requires at least {PORTFOLIO_PE_MIN_COVERAGE_PCT:.0f}% covered holding weight. Fallback: blank for bond/non-equity funds or insufficient coverage.',
     'Portfolio Return on Equity (%)': f'Primary: Stock Analysis holdings + Stock Analysis constituent Return on Equity (ROE). Calc: holdings-weighted estimate using full holdings when available, else top holdings; requires at least {PORTFOLIO_ROE_MIN_COVERAGE_PCT:.0f}% covered holding weight and uses covered-weight normalization. Fallback: blank for bond/non-equity funds or insufficient coverage.',
     'Average Daily Volume (30-Day, k\'s)': 'Primary: Yahoo daily volume history. Calc: mean of the most recent 30 trading days divided by 1,000 and rounded. Secondary: CEFConnect average daily volume shares. Tertiary fallback: Stock Analysis volume.',
-    'Bid-Ask Spread (30-Day, %)': 'Primary: official issuer fund page/factsheet labels (30-day bid/ask spread variants). Calc: normalized published 30-day spread percent. Fallback: blank when no official published value is available.',
     'Effective Duration': 'Primary: official issuer fund page/factsheet. Calc: parsed published effective duration for bond/bond-heavy funds only. Fallback: blank.',
     'Average Maturity': 'Primary: official issuer fund page/factsheet. Calc: parsed published average maturity for bond/bond-heavy funds only. Fallback: blank.',
     'Yield to Maturity (%)': 'Primary: official issuer fund page/factsheet. Calc: parsed published yield to maturity for bond/bond-heavy funds only. Fallback: blank.',
@@ -1512,6 +1553,8 @@ def get_cached_fund_metric(ticker, metric_name, max_age_days=None):
     raw_value = entry.get(metric_name, pd.NA)
     if is_missing_value(raw_value):
         return pd.NA
+    if metric_name == 'Primary Benchmark':
+        return canonical_primary_benchmark(ticker, raw_value)
     meta = entry.get('_meta', {}) if isinstance(entry.get('_meta'), dict) else {}
     metric_meta = meta.get(metric_name, {}) if isinstance(meta.get(metric_name), dict) else {}
     if metric_name == NET_EXPENSE_RATIO_METRIC and not has_complete_metric_provenance(metric_meta):
@@ -1611,7 +1654,7 @@ def update_fund_evergreen_cache_entry(ticker, metrics):
             changed = True
         metric_meta = dict(meta.get(metric_name, {})) if isinstance(meta.get(metric_name), dict) else {}
         refresh_info = refresh_flags.get(metric_name)
-        if metric_name in {'Net Expense Ratio (%)', 'Number of Holdings'}:
+        if metric_name in {'Net Expense Ratio (%)', 'Number of Holdings', 'Primary Benchmark'}:
             should_refresh = bool(refresh_info)
             source_name = None
             if isinstance(refresh_info, dict):
@@ -1625,7 +1668,7 @@ def update_fund_evergreen_cache_entry(ticker, metrics):
                     metric_meta['source'] = source_name
                     changed = True
                 if isinstance(refresh_info, dict):
-                    for metadata_key in ('observed_at', 'source_url', 'parser_version'):
+                    for metadata_key in ('observed_at', 'source_url', 'parser_version', 'proxy_exactness'):
                         metadata_value = refresh_info.get(metadata_key)
                         if not is_missing_value(metadata_value) and metric_meta.get(metadata_key) != metadata_value:
                             metric_meta[metadata_key] = metadata_value
@@ -1870,26 +1913,23 @@ def quote_summary_value(container, *keys):
 
 
 def extract_latest_stock_price(yahoo_data):
-    """Return the newest timestamped Yahoo regular/pre/post-market price."""
-    candidates = []
-    field_pairs = (
-        ('regularMarketPrice', 'regularMarketTime', 1),
-        ('preMarketPrice', 'preMarketTime', 2),
-        ('postMarketPrice', 'postMarketTime', 3),
+    """Return the regular-session price, not a later extended-hours quote.
+
+    Extended-hours quotes are intentionally fallback-only.  This keeps the
+    report comparable across tickers and reruns instead of making the value
+    depend on when the agent happened to execute.
+    """
+    price = yahoo_data or {}
+    regular_price = first_present(
+        parse_number(quote_summary_value(price, 'price', 'regularMarketPrice')),
+        parse_number(quote_summary_value(price, 'summaryDetail', 'previousClose')),
+        parse_number(quote_summary_value(price, 'price', 'regularMarketPreviousClose')),
     )
-    for price_field, time_field, tie_breaker in field_pairs:
-        price = parse_number(quote_summary_value(yahoo_data or {}, 'price', price_field))
-        timestamp = parse_number(quote_summary_value(yahoo_data or {}, 'price', time_field))
-        if is_missing_value(price):
-            continue
-        if not is_missing_value(timestamp):
-            candidates.append((float(timestamp), tie_breaker, float(price)))
-    if candidates:
-        return max(candidates, key=lambda item: (item[0], item[1]))[2]
+    if not is_missing_value(regular_price):
+        return regular_price
     return first_present(
-        parse_number(quote_summary_value(yahoo_data or {}, 'price', 'regularMarketPrice')),
-        parse_number(quote_summary_value(yahoo_data or {}, 'price', 'postMarketPrice')),
-        parse_number(quote_summary_value(yahoo_data or {}, 'price', 'preMarketPrice')),
+        parse_number(quote_summary_value(price, 'price', 'postMarketPrice')),
+        parse_number(quote_summary_value(price, 'price', 'preMarketPrice')),
     )
 
 
@@ -2826,6 +2866,16 @@ def extract_equity_validation_metrics_from_stockanalysis(ticker):
     }
 
 
+def _positive_valuation_candidate(value):
+    """Return a positive valuation candidate and flag non-meaningful values."""
+    numeric = parse_number(value)
+    if is_missing_value(numeric):
+        return pd.NA, False
+    if float(numeric) <= 0:
+        return pd.NA, True
+    return float(numeric), False
+
+
 def apply_equity_validation_rules(ticker, primary_metrics, yahoo_data=None):
     notes = {}
     try:
@@ -2896,6 +2946,20 @@ def apply_equity_validation_rules(ticker, primary_metrics, yahoo_data=None):
                     tertiary_edgar = {}
             tertiary_value = tertiary_edgar.get(metric_name, pd.NA)
 
+        invalid_valuation_seen = False
+        if metric_name in VALUATION_METRICS:
+            normalized_values = []
+            for candidate in (primary_value, secondary_value, tertiary_value):
+                normalized, invalid = _positive_valuation_candidate(candidate)
+                normalized_values.append(normalized)
+                invalid_valuation_seen = invalid_valuation_seen or invalid
+            primary_value, secondary_value, tertiary_value = normalized_values
+            if all(is_missing_value(value) for value in normalized_values):
+                primary_metrics[metric_name] = (
+                    NOT_MEANINGFUL_VALUE if invalid_valuation_seen else pd.NA
+                )
+                continue
+
         if metric_name in {'Sector / Industry', 'Consensus Analyst Rating'}:
             chosen_value, note = choose_text_value(primary_value, secondary_value, tertiary_value)
             primary_metrics[metric_name] = chosen_value
@@ -2905,6 +2969,13 @@ def apply_equity_validation_rules(ticker, primary_metrics, yahoo_data=None):
 
         if metric_name == 'PEG Ratio' and is_berkshire_b_ticker(ticker) and is_missing_value(primary_value):
             primary_metrics[metric_name] = pd.NA
+            continue
+
+        if metric_name == 'PEG Ratio' and not is_missing_value(tertiary_value):
+            primary_metrics[metric_name] = tertiary_value
+            notes[(metric_name, ticker)] = (
+                'Standardized to Finnhub-derived forward P/E divided by annual EPS-estimate growth'
+            )
             continue
 
         if is_missing_value(primary_value):
@@ -2933,6 +3004,21 @@ def apply_equity_validation_rules(ticker, primary_metrics, yahoo_data=None):
             notes[(metric_name, ticker)] = 'Yahoo/Finviz discrepancy detected; tertiary validation was closer to Finviz'
         else:
             notes[(metric_name, ticker)] = 'Yahoo/Finviz discrepancy detected; tertiary validation was closer to Yahoo'
+
+    for metric_name in VALUATION_METRICS:
+        value = primary_metrics.get(metric_name, pd.NA)
+        if isinstance(value, str) and value == NOT_MEANINGFUL_VALUE:
+            continue
+        _, invalid = _positive_valuation_candidate(value)
+        if invalid:
+            primary_metrics[metric_name] = NOT_MEANINGFUL_VALUE
+
+    if (
+        isinstance(primary_metrics.get('Price-to-Earnings (Forward)'), str)
+        and primary_metrics.get('Price-to-Earnings (Forward)') == NOT_MEANINGFUL_VALUE
+        and is_missing_value(primary_metrics.get('PEG Ratio', pd.NA))
+    ):
+        primary_metrics['PEG Ratio'] = NOT_MEANINGFUL_VALUE
 
     return primary_metrics, notes
 
@@ -3093,8 +3179,9 @@ def fetch_yahoo_volume_series(ticker, years=1, interval='1d'):
 
 
 def benchmark_proxy_ticker(ticker, benchmark_label):
-    if ticker in BENCHMARK_PROXY_BY_TICKER:
-        return BENCHMARK_PROXY_BY_TICKER[ticker]
+    ticker_key = text_or_empty(ticker).upper().strip()
+    if ticker_key in BENCHMARK_PROXY_BY_TICKER:
+        return BENCHMARK_PROXY_BY_TICKER[ticker_key]
     benchmark_text = text_or_empty(benchmark_label).strip()
     if benchmark_text in BENCHMARK_PROXY_BY_LABEL:
         return BENCHMARK_PROXY_BY_LABEL[benchmark_text]
@@ -3119,51 +3206,95 @@ def compute_annualized_return_from_series(series):
     return (((end_value / start_value) ** (1 / elapsed_years)) - 1) * 100
 
 
-def compute_trailing_total_return_from_series(series, years=1, min_years=TRAILING_RETURN_MIN_YEARS):
+def _normalize_history_date(value):
+    parsed = parse_date_to_timestamp(value)
+    return pd.NaT if pd.isna(parsed) else pd.Timestamp(parsed).normalize()
+
+
+def has_complete_history_window(series, years, asset_start_date=None):
+    """Require both source history and asset age to cover the full requested period."""
+    if series is None or len(series) < 2:
+        return False
+    clean = series.dropna().sort_index()
+    if len(clean) < 2:
+        return False
+    end_ts = clean.index[-1].normalize()
+    target_start = end_ts - pd.DateOffset(years=int(years))
+    if not pd.isna(asset_start_date):
+        start_date = _normalize_history_date(asset_start_date)
+        if pd.isna(start_date) or start_date > target_start:
+            return False
+    return not clean[clean.index <= target_start].empty
+
+
+def is_return_period_eligible(asset_start_date, years, as_of_date):
+    """Return True only when the asset existed for the complete labeled period."""
+    start_date = _normalize_history_date(asset_start_date)
+    end_date = _normalize_history_date(as_of_date)
+    if pd.isna(start_date) or pd.isna(end_date):
+        return True
+    return start_date <= end_date - pd.DateOffset(years=int(years))
+
+
+def compute_trailing_total_return_from_series(
+    series,
+    years=1,
+    min_years=TRAILING_RETURN_MIN_YEARS,
+    asset_start_date=None,
+):
     if series is None or len(series) < 2:
         return pd.NA
     clean = series.dropna().sort_index()
     if len(clean) < 2:
         return pd.NA
     end_ts = clean.index[-1]
-    target_start = end_ts - pd.Timedelta(days=int(years * 365.25))
-    trailing_window = clean[clean.index >= target_start]
-    if trailing_window.empty:
+    target_start = end_ts - pd.DateOffset(years=int(years))
+    if not has_complete_history_window(clean, years, asset_start_date=asset_start_date):
         return pd.NA
-    start_ts = trailing_window.index[0]
+    start_candidates = clean[clean.index <= target_start]
+    if start_candidates.empty:
+        return pd.NA
+    start_ts = start_candidates.index[-1]
+    start_value = start_candidates.iloc[-1]
     elapsed_years = (end_ts - start_ts).days / 365.25
     if elapsed_years < min_years:
         return pd.NA
-    start_value = float(trailing_window.iloc[0])
-    end_value = float(trailing_window.iloc[-1])
+    end_value = float(clean.iloc[-1])
     if start_value <= 0 or end_value <= 0:
         return pd.NA
     return ((end_value / start_value) - 1) * 100
 
 
-def compute_trailing_annualized_return_from_series(series, years, min_years=TRAILING_RETURN_MIN_YEARS):
+def compute_trailing_annualized_return_from_series(
+    series,
+    years,
+    min_years=TRAILING_RETURN_MIN_YEARS,
+    asset_start_date=None,
+):
     if series is None or len(series) < 2:
         return pd.NA
     clean = series.dropna().sort_index()
     if len(clean) < 2:
         return pd.NA
     end_ts = clean.index[-1]
-    target_start = end_ts - pd.Timedelta(days=int(years * 365.25))
-    trailing_window = clean[clean.index >= target_start]
-    if trailing_window.empty:
+    target_start = end_ts - pd.DateOffset(years=int(years))
+    if not has_complete_history_window(clean, years, asset_start_date=asset_start_date):
         return pd.NA
-    start_ts = trailing_window.index[0]
+    start_candidates = clean[clean.index <= target_start]
+    if start_candidates.empty:
+        return pd.NA
+    start_ts = start_candidates.index[-1]
+    start_value = start_candidates.iloc[-1]
     elapsed_years = (end_ts - start_ts).days / 365.25
-    if elapsed_years < max(min_years, years * 0.8):
+    if elapsed_years < max(min_years, years * 0.95):
         return pd.NA
-    start_value = float(trailing_window.iloc[0])
-    end_value = float(trailing_window.iloc[-1])
+    end_value = float(clean.iloc[-1])
     if start_value <= 0 or end_value <= 0:
         return pd.NA
     return (((end_value / start_value) ** (1 / elapsed_years)) - 1) * 100
 
 
-def compute_ytd_return_from_series(series):
+def compute_ytd_return_from_series(series, asset_start_date=None):
     if series is None or len(series) < 2:
         return pd.NA
     clean = series.dropna().sort_index()
@@ -3175,7 +3306,15 @@ def compute_ytd_return_from_series(series):
     current_window = clean[clean.index >= start_of_year]
     if current_window.empty:
         return pd.NA
-    start_value = prior_window.iloc[-1] if not prior_window.empty else current_window.iloc[0]
+    # A YTD label requires a prior year-end close; since-inception return is a
+    # different metric and must not be substituted into this field.
+    if prior_window.empty:
+        return pd.NA
+    if not pd.isna(asset_start_date):
+        start_date = _normalize_history_date(asset_start_date)
+        if pd.isna(start_date) or start_date > start_of_year - pd.Timedelta(days=1):
+            return pd.NA
+    start_value = prior_window.iloc[-1]
     end_value = current_window.iloc[-1]
     if float(start_value) <= 0 or float(end_value) <= 0:
         return pd.NA
@@ -3192,7 +3331,13 @@ def prior_or_same_trading_value(clean, target_date):
     return candidates.index[-1], candidates.iloc[-1]
 
 
-def calendar_year_return_from_series(series, years=1, annualized=False, min_year_coverage=0.9):
+def calendar_year_return_from_series(
+    series,
+    years=1,
+    annualized=False,
+    min_year_coverage=0.9,
+    asset_start_date=None,
+):
     if series is None or len(series) < 2:
         return pd.NA
     clean = series.dropna().sort_index()
@@ -3203,6 +3348,10 @@ def calendar_year_return_from_series(series, years=1, annualized=False, min_year
     start_year = completed_year - years + 1
     start_boundary = pd.Timestamp(year=start_year, month=1, day=1)
     end_boundary = pd.Timestamp(year=completed_year, month=12, day=31)
+    if not pd.isna(asset_start_date):
+        start_date = _normalize_history_date(asset_start_date)
+        if pd.isna(start_date) or start_date > start_boundary:
+            return pd.NA
     start_ts, start_value = prior_or_same_trading_value(clean, start_boundary)
     end_ts, end_value = prior_or_same_trading_value(clean, end_boundary)
     if start_ts is None or end_ts is None or start_ts >= end_ts:
@@ -3218,7 +3367,7 @@ def calendar_year_return_from_series(series, years=1, annualized=False, min_year
     return total_return * 100
 
 
-def compute_trailing_one_year_total_return_from_series(series):
+def compute_trailing_one_year_total_return_from_series(series, asset_start_date=None):
     if series is None or len(series) < 2:
         return pd.NA
     clean = series.dropna().sort_index()
@@ -3226,6 +3375,10 @@ def compute_trailing_one_year_total_return_from_series(series):
         return pd.NA
     end_ts = clean.index[-1]
     target_start = end_ts - pd.DateOffset(years=1)
+    if not pd.isna(asset_start_date):
+        start_date = _normalize_history_date(asset_start_date)
+        if pd.isna(start_date) or start_date > target_start:
+            return pd.NA
     start_ts, start_value = prior_or_same_trading_value(clean, target_start)
     end_value = clean.iloc[-1]
     if start_ts is None:
@@ -3271,18 +3424,71 @@ EQUITY_RETURN_METRIC_ORDER = [
 ]
 
 
-def compute_equity_return_metrics_from_series(series):
+SPCX_SINCE_INCEPTION_YTD_TICKER = 'SPCX'
+
+
+def compute_since_inception_return_from_series(series, asset_start_date=None):
+    """Calculate a simple total return from the first eligible close to the latest close."""
+    if series is None or len(series) < 2:
+        return pd.NA
+    clean = series.dropna().sort_index()
+    if not pd.isna(asset_start_date):
+        start_date = _normalize_history_date(asset_start_date)
+        if not pd.isna(start_date):
+            clean = clean[clean.index >= start_date]
+    if len(clean) < 2:
+        return pd.NA
+    start_value = clean.iloc[0]
+    end_value = clean.iloc[-1]
+    if float(start_value) <= 0 or float(end_value) <= 0:
+        return pd.NA
+    return ((float(end_value) / float(start_value)) - 1) * 100
+
+
+def compute_equity_return_metrics_from_series(series, asset_start_date=None, ticker=None):
+    ytd_return = compute_ytd_return_from_series(series, asset_start_date=asset_start_date)
+    if (
+        str(ticker or '').strip().upper() == SPCX_SINCE_INCEPTION_YTD_TICKER
+        and is_missing_value(ytd_return)
+    ):
+        ytd_return = compute_since_inception_return_from_series(
+            series,
+            asset_start_date=asset_start_date,
+        )
     return {
-        'YTD Total Return (%)': compute_ytd_return_from_series(series),
-        'Trailing 1-Year Total Return (%)': compute_trailing_one_year_total_return_from_series(series),
-        'Last Calendar Year Total Return (%)': calendar_year_return_from_series(series, years=1, annualized=False),
-        'Last 2 Calendar Years Annualized Total Return (%)': calendar_year_return_from_series(series, years=2, annualized=True),
-        'Last 3 Calendar Years Annualized Total Return (%)': calendar_year_return_from_series(series, years=3, annualized=True),
-        'Last 5 Calendar Years Annualized Total Return (%)': calendar_year_return_from_series(series, years=5, annualized=True),
+        'YTD Total Return (%)': ytd_return,
+        'Trailing 1-Year Total Return (%)': compute_trailing_one_year_total_return_from_series(series, asset_start_date=asset_start_date),
+        'Last Calendar Year Total Return (%)': calendar_year_return_from_series(series, years=1, annualized=False, asset_start_date=asset_start_date),
+        'Last 2 Calendar Years Annualized Total Return (%)': calendar_year_return_from_series(series, years=2, annualized=True, asset_start_date=asset_start_date),
+        'Last 3 Calendar Years Annualized Total Return (%)': calendar_year_return_from_series(series, years=3, annualized=True, asset_start_date=asset_start_date),
+        'Last 5 Calendar Years Annualized Total Return (%)': calendar_year_return_from_series(series, years=5, annualized=True, asset_start_date=asset_start_date),
     }
 
 
-def extract_equity_return_metrics(ticker):
+def extract_security_start_date_from_yahoo(yahoo_data):
+    """Return Yahoo's first-trade date when the quote payload exposes it."""
+    candidates = []
+
+    def walk(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if str(key).lower() in {'firsttradedateepochutc', 'firsttradedate'}:
+                    candidate = item.get('raw') if isinstance(item, dict) else item
+                    candidates.append(candidate)
+                walk(item)
+        elif isinstance(value, list):
+            for item in value[:20]:
+                walk(item)
+
+    walk(yahoo_data or {})
+    for candidate in candidates:
+        parsed = parse_date_to_timestamp(candidate)
+        if not pd.isna(parsed):
+            return parsed
+    return pd.NaT
+
+
+def extract_equity_return_metrics(ticker, yahoo_data=None):
     source = None
     series = None
     for source_name, fetcher in (
@@ -3298,12 +3504,35 @@ def extract_equity_return_metrics(ticker):
     if series is None:
         return {}, {}
 
-    metrics = compute_equity_return_metrics_from_series(series)
+    asset_start_date = extract_security_start_date_from_yahoo(yahoo_data)
+    standard_ytd_return = compute_ytd_return_from_series(
+        series,
+        asset_start_date=asset_start_date,
+    )
+    metrics = compute_equity_return_metrics_from_series(
+        series,
+        asset_start_date=asset_start_date,
+        ticker=ticker,
+    )
     as_of = series.dropna().sort_index().index[-1].date().isoformat()
     comments = {}
     for metric_name in EQUITY_RETURN_METRIC_ORDER:
         if metric_name in metrics and not is_missing_value(metrics[metric_name]):
-            comments[(metric_name, ticker)] = f'{source}; adjusted close total-return calculation; as of {as_of}.'
+            start_text = asset_start_date.date().isoformat() if not pd.isna(asset_start_date) else 'unknown'
+            basis_text = 'adjusted close total-return calculation'
+            if (
+                metric_name == 'YTD Total Return (%)'
+                and ticker.strip().upper() == SPCX_SINCE_INCEPTION_YTD_TICKER
+                and is_missing_value(standard_ytd_return)
+            ):
+                basis_text = (
+                    'SPCX exception: since-inception return from the first eligible '
+                    'adjusted close'
+                )
+            comments[(metric_name, ticker)] = (
+                f'{source}; {basis_text}; '
+                f'asset start {start_text}; as of {as_of}.'
+            )
     return metrics, comments
 
 
@@ -3521,27 +3750,81 @@ def describe_geographic_exposure(region, country_rows):
     return pd.NA
 
 
-def compute_fund_risk_metrics(ticker, benchmark_label):
+def compute_fund_risk_metrics(ticker, benchmark_label, asset_start_date=None):
+    risk_history_years = RELATIVE_RETURN_LOOKBACK_YEARS + 1
     proxy_ticker = benchmark_proxy_ticker(ticker, benchmark_label)
-    fund_series = fetch_yahoo_adjusted_close_series(ticker)
-    max_drawdown = compute_max_drawdown_from_series(fund_series)
-    monthly_returns = compute_monthly_return_series(fund_series)
-    risk_free_monthly = compute_monthly_risk_free_rate_series(monthly_returns.index) if not monthly_returns.empty else pd.Series(dtype='float64')
+    proxy_exactness = BENCHMARK_PROXY_EXACTNESS_BY_TICKER.get(
+        text_or_empty(ticker).upper().strip(), 'unknown'
+    )
+    fund_history_error = None
+    try:
+        # Request one extra calendar year because Yahoo monthly observations
+        # are month-start samples; an exact five-year request can otherwise
+        # begin after the five-year cutoff by several weeks.
+        fund_series = fetch_yahoo_adjusted_close_series(ticker, years=risk_history_years)
+    except Exception as exc:
+        fund_series = pd.Series(dtype='float64')
+        fund_history_error = str(exc)
+        if 'already failed this run' not in fund_history_error:
+            print(f'[WARNING] Fund risk history unavailable for {ticker}: {exc}')
+
+    history_complete = has_complete_history_window(
+        fund_series,
+        RELATIVE_RETURN_LOOKBACK_YEARS,
+        asset_start_date=asset_start_date,
+    )
+    max_drawdown = pd.NA
+    monthly_returns = pd.Series(dtype='float64')
+    if history_complete:
+        max_drawdown = compute_max_drawdown_from_series(fund_series)
+        monthly_returns = compute_monthly_return_series(fund_series)
+
+    risk_free_error = None
+    if not monthly_returns.empty:
+        try:
+            risk_free_monthly = compute_monthly_risk_free_rate_series(monthly_returns.index)
+        except Exception as exc:
+            risk_free_monthly = pd.Series(dtype='float64')
+            risk_free_error = str(exc)
+            if 'already failed this run' not in risk_free_error:
+                print(f'[WARNING] Risk-free history unavailable for {ticker}: {exc}')
+    else:
+        risk_free_monthly = pd.Series(dtype='float64')
 
     relative_return = pd.NA
     tracking_difference_1y = pd.NA
-    if not is_missing_value(proxy_ticker):
-        benchmark_series = fetch_yahoo_adjusted_close_series(proxy_ticker)
-        overlap_prices = pd.concat([fund_series, benchmark_series], axis=1, join='inner').dropna()
-        if not overlap_prices.empty:
-            fund_return = compute_annualized_return_from_series(overlap_prices.iloc[:, 0])
-            benchmark_return = compute_annualized_return_from_series(overlap_prices.iloc[:, 1])
-            if not is_missing_value(fund_return) and not is_missing_value(benchmark_return):
-                relative_return = fund_return - benchmark_return
-            fund_return_1y = compute_trailing_total_return_from_series(overlap_prices.iloc[:, 0], years=1)
-            benchmark_return_1y = compute_trailing_total_return_from_series(overlap_prices.iloc[:, 1], years=1)
-            if not is_missing_value(fund_return_1y) and not is_missing_value(benchmark_return_1y):
-                tracking_difference_1y = fund_return_1y - benchmark_return_1y
+    benchmark_history_error = None
+    benchmark_series = pd.Series(dtype='float64')
+    if not is_missing_value(proxy_ticker) and proxy_exactness != 'non_exact':
+        try:
+            benchmark_series = fetch_yahoo_adjusted_close_series(
+                proxy_ticker, years=risk_history_years
+            )
+            overlap_prices = pd.concat([fund_series, benchmark_series], axis=1, join='inner').dropna()
+            if not overlap_prices.empty:
+                fund_return = compute_trailing_annualized_return_from_series(
+                    overlap_prices.iloc[:, 0],
+                    years=RELATIVE_RETURN_LOOKBACK_YEARS,
+                    asset_start_date=asset_start_date,
+                )
+                benchmark_return = compute_trailing_annualized_return_from_series(
+                    overlap_prices.iloc[:, 1],
+                    years=RELATIVE_RETURN_LOOKBACK_YEARS,
+                )
+                if not is_missing_value(fund_return) and not is_missing_value(benchmark_return):
+                    relative_return = fund_return - benchmark_return
+                fund_return_1y = compute_trailing_total_return_from_series(
+                    overlap_prices.iloc[:, 0], years=1, asset_start_date=asset_start_date
+                )
+                benchmark_return_1y = compute_trailing_total_return_from_series(
+                    overlap_prices.iloc[:, 1], years=1
+                )
+                if not is_missing_value(fund_return_1y) and not is_missing_value(benchmark_return_1y):
+                    tracking_difference_1y = fund_return_1y - benchmark_return_1y
+        except Exception as exc:
+            benchmark_history_error = str(exc)
+            if 'already failed this run' not in benchmark_history_error:
+                print(f'[WARNING] Benchmark history unavailable for {ticker}: {exc}')
 
     metrics = {
         'Relative Return vs Benchmark (%)': relative_return,
@@ -3552,15 +3835,47 @@ def compute_fund_risk_metrics(ticker, benchmark_label):
         'Benchmark Ticker': proxy_ticker,
     }
     fund_history_metadata = _history_dependency_metadata(ticker)
-    benchmark_history_metadata = (
-        _history_dependency_metadata(proxy_ticker)
-        if not is_missing_value(proxy_ticker)
-        else {
+    if fund_history_error:
+        fund_history_metadata.update({
+            'source': 'Yahoo chart',
+            'failed': True,
+            'error': fund_history_error,
+        })
+    if is_missing_value(proxy_ticker):
+        benchmark_history_metadata = {
             'not_applicable': True,
             'source': 'benchmark mapping unavailable',
         }
-    )
-    risk_free_metadata = _fred_dependency_metadata()
+    elif proxy_exactness == 'non_exact':
+        benchmark_history_metadata = {
+            'not_applicable': True,
+            'source': f'non-exact ETF proxy {proxy_ticker}',
+            'proxy_exactness': proxy_exactness,
+            'proxy_ticker': proxy_ticker,
+        }
+    else:
+        benchmark_history_metadata = _history_dependency_metadata(proxy_ticker)
+    if benchmark_history_error:
+        benchmark_history_metadata.update({
+            'source': 'Yahoo chart',
+            'failed': True,
+            'error': benchmark_history_error,
+        })
+    benchmark_history_metadata['proxy_exactness'] = proxy_exactness
+    benchmark_history_metadata['proxy_ticker'] = proxy_ticker
+    if risk_free_error:
+        risk_free_metadata = {
+            'source': 'FRED / U.S. Treasury',
+            'failed': True,
+            'error': risk_free_error,
+        }
+    elif monthly_returns.empty:
+        risk_free_metadata = {
+            'not_applicable': True,
+            'source': 'monthly fund history unavailable',
+        }
+    else:
+        risk_free_metadata = _fred_dependency_metadata()
     _record_risk_metric_quality(
         ticker,
         metrics,
@@ -3594,17 +3909,29 @@ def compute_relative_return_vs_benchmark(ticker, benchmark_label):
 
 
 def count_analyst_actions(history, days):
-    cutoff = time.time() - (days * 86400)
+    # Analyst columns are labeled in calendar days.  Yahoo often timestamps a
+    # report near the end of the cutoff date, so a rolling-second cutoff can
+    # incorrectly exclude a valid event from the labeled window.
+    cutoff_date = datetime.now(timezone.utc).date() - timedelta(days=days)
     upgrades = 0
     downgrades = 0
     for event in history or []:
         ts = event.get('epochGradeDate')
-        if not ts or ts < cutoff:
+        if not ts:
             continue
-        action = str(event.get('action', '')).lower()
-        if action == 'up':
+        try:
+            timestamp = float(ts)
+            if timestamp > 10**12:
+                timestamp /= 1000.0
+            event_date = datetime.fromtimestamp(timestamp, timezone.utc).date()
+        except (TypeError, ValueError, OverflowError, OSError):
+            continue
+        if event_date < cutoff_date:
+            continue
+        action = str(event.get('action', '')).strip().lower()
+        if action in {'up', 'upgrade'}:
             upgrades += 1
-        elif action == 'down':
+        elif action in {'down', 'downgrade'}:
             downgrades += 1
     return upgrades, downgrades
 
@@ -3690,7 +4017,7 @@ def extract_equity_metrics(ticker, yahoo_data=None):
     roe = quote_summary_value(data, 'financialData', 'returnOnEquity')
     dividend_yield = quote_summary_value(data, 'summaryDetail', 'dividendYield')
     payout_ratio = quote_summary_value(data, 'summaryDetail', 'payoutRatio')
-    return_metrics, _ = extract_equity_return_metrics(ticker)
+    return_metrics, _ = extract_equity_return_metrics(ticker, yahoo_data=data)
 
     metrics = {
         'Sector / Industry': ' / '.join([str(part).strip() for part in [sector, industry] if not is_missing_value(part) and str(part).strip()]) or pd.NA,
@@ -3750,7 +4077,7 @@ def extract_equity_metrics_validated(ticker):
     metrics, edgar_notes = apply_edgar_primary_metric_rules(ticker, metrics, yahoo_secondary_metrics)
     metrics, validation_notes = apply_equity_validation_rules(ticker, metrics, yahoo_data=yahoo_data)
     edgar_notes.update(validation_notes)
-    _, return_notes = extract_equity_return_metrics(ticker)
+    _, return_notes = extract_equity_return_metrics(ticker, yahoo_data=yahoo_data)
     edgar_notes.update(return_notes)
     return metrics, edgar_notes
 
@@ -4604,11 +4931,16 @@ def clean_benchmark_label(value):
     generic_phrases = {
         'investment results of an index',
         'performance of an index',
+        'performance.chart.index',
+        'performance of a benchmark index',
         'results of an index',
+        'benchmark index',
+        'index tracked',
         'nasdaq, and morningstar index',
         'morningstar index',
     }
-    if text.lower() in generic_phrases:
+    lowered = text.lower()
+    if lowered in generic_phrases or re.fullmatch(r'performance(?:\.[a-z0-9_]+)+', lowered):
         return pd.NA
     suspicious_phrases = (
         'has established', 'information barrier', 'holdings versus the weighting', 'calculated by taking the sum',
@@ -4622,6 +4954,33 @@ def clean_benchmark_label(value):
     if len(text) > 120:
         return pd.NA
     return text
+
+
+def _benchmark_identity_key(value):
+    """Normalize harmless punctuation/suffix differences for identity checks."""
+    text = text_or_empty(value).lower()
+    text = text.replace('&', ' and ')
+    text = re.sub(r'[^a-z0-9]+', ' ', text)
+    text = re.sub(r'\bindex\b', '', text)
+    return re.sub(r'\s+', ' ', text).strip()
+
+
+def canonical_primary_benchmark(ticker, value):
+    """Return a vetted canonical primary benchmark label when it matches."""
+    ticker_key = text_or_empty(ticker).upper().strip()
+    candidate = clean_benchmark_label(value)
+    expected = PRIMARY_BENCHMARK_CANONICAL_BY_TICKER.get(ticker_key)
+    if expected is None:
+        return candidate
+    if is_missing_value(candidate):
+        return pd.NA
+    candidate_key = _benchmark_identity_key(candidate)
+    expected_key = _benchmark_identity_key(expected)
+    if candidate_key == expected_key or candidate_key in expected_key or expected_key in candidate_key:
+        return expected
+    # A known ticker with an unrelated category/index label is not safe to
+    # publish as its primary tracking benchmark.
+    return pd.NA
 
 
 def extract_official_primary_benchmark(home_page_url):
@@ -5442,7 +5801,6 @@ def extract_official_bond_and_spread_metrics(home_page_url):
     text = extract_official_fund_source_text(home_page_url)
     if not text:
         return {
-            'Bid-Ask Spread (30-Day, %)': pd.NA,
             'Effective Duration': pd.NA,
             'Average Maturity': pd.NA,
             'Yield to Maturity (%)': pd.NA,
@@ -5551,14 +5909,11 @@ def extract_official_bond_and_spread_metrics(home_page_url):
             r'weighted\s+average\s+price\s*/\s*earnings',
             r'portfolio\s+p\s*/\s*e',
             r'portfolio\s+price\s*/\s*earnings',
-            r'p\s*/\s*e\s+ratio',
-            r'price\s*/\s*earnings\s+ratio',
         ),
         units='number',
     )
     credit_mix = extract_credit_quality_mix(text)
     return {
-        'Bid-Ask Spread (30-Day, %)': spread,
         'Effective Duration': effective_duration,
         'Average Maturity': average_maturity,
         'Yield to Maturity (%)': ytm,
@@ -5751,7 +6106,11 @@ def extract_yahoo_sector_rows(yahoo_data):
 def resolve_number_of_holdings_with_cache(ticker, home_page_url, yahoo_data, cef_rows, vehicle_type, is_cef_like=False):
     cached_status = get_cached_number_of_holdings_status(ticker)
     if cached_status.get('fresh'):
-        return cached_status.get('value'), {'updated': False}
+        return cached_status.get('value'), {
+            'updated': False,
+            'source': 'persistent fund cache',
+            'attempted_sources': ['persistent fund cache'],
+        }
 
     secondary_sources = (
         (
@@ -5772,14 +6131,33 @@ def resolve_number_of_holdings_with_cache(ticker, home_page_url, yahoo_data, cef
         source_extractors.append((ETFDB_SOURCE_NAME, lambda: extract_etfdb_number_of_holdings(ticker)))
     source_extractors.append((MORNINGSTAR_SOURCE_NAME, lambda: extract_morningstar_number_of_holdings(ticker, vehicle_type, is_cef_like=is_cef_like)))
 
+    attempted_sources = []
     for source_name, extractor in source_extractors:
-        value = parse_number(extractor())
+        attempted_sources.append(source_name)
+        try:
+            value = parse_number(extractor())
+        except Exception as exc:
+            if 'already failed this run' not in str(exc):
+                print(f'[WARNING] Number-of-holdings source failed for {ticker} ({source_name}): {exc}')
+            continue
         if not is_missing_value(value):
-            return float(value), {'updated': True, 'source': source_name}
+            return float(value), {
+                'updated': True,
+                'source': source_name,
+                'attempted_sources': attempted_sources,
+            }
 
     if cached_status.get('usable_fallback'):
-        return cached_status.get('value'), {'updated': False}
-    return pd.NA, {'updated': False}
+        return cached_status.get('value'), {
+            'updated': False,
+            'source': 'persistent fund cache (stale fallback)',
+            'attempted_sources': attempted_sources,
+        }
+    return pd.NA, {
+        'updated': False,
+        'source': 'unavailable',
+        'attempted_sources': attempted_sources,
+    }
 
 
 def cached_fund_source_value(ticker, source_name, fetcher):
@@ -5860,7 +6238,9 @@ def extract_fund_metrics(ticker, vehicle_type, portfolio_classification=pd.NA):
     cached_segment = normalize_classification_candidate(get_cached_fund_metric(ticker, 'Segment'))
     cached_expense_ratio = parse_percent(get_cached_fund_metric(ticker, NET_EXPENSE_RATIO_METRIC, NET_EXPENSE_RATIO_CACHE_MAX_AGE_DAYS))
     cached_expense_metadata = get_cached_fund_metric_metadata(ticker, NET_EXPENSE_RATIO_METRIC)
-    cached_benchmark = clean_benchmark_label(get_cached_fund_metric(ticker, 'Primary Benchmark'))
+    cached_benchmark = canonical_primary_benchmark(
+        ticker, get_cached_fund_metric(ticker, 'Primary Benchmark')
+    )
     cached_benchmark_ticker = first_present(get_cached_fund_metric(ticker, 'Benchmark Ticker'), pd.NA)
 
     overview = cached_fund_source_value(
@@ -5900,6 +6280,10 @@ def extract_fund_metrics(ticker, vehicle_type, portfolio_classification=pd.NA):
     yahoo_top_holdings = extract_yahoo_top_holdings_rows(yahoo_data)
     yahoo_sector_rows = extract_yahoo_sector_rows(yahoo_data)
     is_cef_like = bool(cef_rows)
+    inception_date = extract_inception_date_with_cache(
+        ticker, home_page_url, yahoo_data, cef_rows, is_cef_like
+    )
+    asset_start_date = parse_date_to_timestamp(inception_date)
 
     category_value = cached_category
     segment_value = cached_segment
@@ -5948,11 +6332,26 @@ def extract_fund_metrics(ticker, vehicle_type, portfolio_classification=pd.NA):
         benchmark, benchmark_source, benchmark_attempts = select_first_source_value(
             benchmark_candidates
         )
+        benchmark = canonical_primary_benchmark(ticker, benchmark)
+        if is_missing_value(benchmark):
+            verified_benchmark = PRIMARY_BENCHMARK_CANONICAL_BY_TICKER.get(
+                text_or_empty(ticker).upper().strip()
+            )
+            if verified_benchmark:
+                benchmark = verified_benchmark
+                benchmark_source = 'verified benchmark identity map'
+                benchmark_attempts.append(benchmark_source)
+    benchmark_proxy = benchmark_proxy_ticker(ticker, benchmark)
+    benchmark_proxy_exactness = BENCHMARK_PROXY_EXACTNESS_BY_TICKER.get(
+        text_or_empty(ticker).upper().strip(), 'unknown'
+    )
     record_fund_metric_source(
         ticker,
         'Primary Benchmark',
         source=benchmark_source,
         attempted_sources=benchmark_attempts,
+        benchmark_proxy=benchmark_proxy,
+        proxy_exactness=benchmark_proxy_exactness,
     )
     classification_text = f'{category_value} {segment_value} {benchmark} {portfolio_classification}'
     is_bond_or_bond_heavy = is_bond_fund(classification_text)
@@ -5966,7 +6365,9 @@ def extract_fund_metrics(ticker, vehicle_type, portfolio_classification=pd.NA):
         'Max Drawdown (%)': pd.NA,
     }
     try:
-        fund_risk_metrics = compute_fund_risk_metrics(ticker, benchmark)
+        fund_risk_metrics = compute_fund_risk_metrics(
+            ticker, benchmark, asset_start_date=asset_start_date
+        )
     except Exception as exc:
         if 'already failed this run' not in str(exc):
             print(f'[WARNING] Failed to compute fund risk metrics for {ticker}: {exc}')
@@ -5977,16 +6378,39 @@ def extract_fund_metrics(ticker, vehicle_type, portfolio_classification=pd.NA):
     except Exception as exc:
         print(f'[WARNING] Failed to fetch Yahoo price history for {ticker}: {exc}')
 
+    performance_as_of = (
+        yahoo_price_history.dropna().sort_index().index[-1]
+        if yahoo_price_history is not None and not yahoo_price_history.dropna().empty
+        else pd.Timestamp.now().normalize()
+    )
     official_ytd_return = extract_official_ytd_total_return(home_page_url) if vehicle_type == 'ETF' else pd.NA
     official_one_year_return = extract_official_visible_trailing_return(home_page_url, years=1) if vehicle_type == 'ETF' else pd.NA
     official_two_year_return = extract_official_visible_trailing_return(home_page_url, years=2) if vehicle_type == 'ETF' else pd.NA
     official_three_year_return = extract_official_visible_trailing_return(home_page_url, years=3) if vehicle_type == 'ETF' else pd.NA
-    yahoo_ytd_return = compute_ytd_return_from_series(yahoo_price_history)
-    yahoo_one_year_return = compute_trailing_total_return_from_series(yahoo_price_history, years=1)
-    yahoo_two_year_return = compute_trailing_annualized_return_from_series(yahoo_price_history, years=2)
-    yahoo_three_year_return = compute_trailing_annualized_return_from_series(yahoo_price_history, years=3)
-    yahoo_five_year_return = compute_trailing_annualized_return_from_series(yahoo_price_history, years=5)
-    yahoo_ten_year_return = compute_trailing_annualized_return_from_series(yahoo_price_history, years=10)
+    if not is_return_period_eligible(asset_start_date, 1, performance_as_of):
+        official_one_year_return = pd.NA
+    if not is_return_period_eligible(asset_start_date, 2, performance_as_of):
+        official_two_year_return = pd.NA
+    if not is_return_period_eligible(asset_start_date, 3, performance_as_of):
+        official_three_year_return = pd.NA
+    yahoo_ytd_return = compute_ytd_return_from_series(
+        yahoo_price_history, asset_start_date=asset_start_date
+    )
+    yahoo_one_year_return = compute_trailing_total_return_from_series(
+        yahoo_price_history, years=1, asset_start_date=asset_start_date
+    )
+    yahoo_two_year_return = compute_trailing_annualized_return_from_series(
+        yahoo_price_history, years=2, asset_start_date=asset_start_date
+    )
+    yahoo_three_year_return = compute_trailing_annualized_return_from_series(
+        yahoo_price_history, years=3, asset_start_date=asset_start_date
+    )
+    yahoo_five_year_return = compute_trailing_annualized_return_from_series(
+        yahoo_price_history, years=5, asset_start_date=asset_start_date
+    )
+    yahoo_ten_year_return = compute_trailing_annualized_return_from_series(
+        yahoo_price_history, years=10, asset_start_date=asset_start_date
+    )
 
     barchart_performance = ''
     if needs_barchart_performance(
@@ -6016,6 +6440,69 @@ def extract_fund_metrics(ticker, vehicle_type, portfolio_classification=pd.NA):
         cef_rows,
     )
 
+    aum_candidates = [
+        (
+            'Yahoo quoteSummary totalAssets',
+            safe_div(
+                quote_summary_value(yahoo_data, 'summaryDetail', 'totalAssets'),
+                1_000_000_000,
+            ),
+            'fund_share_class',
+        ),
+        (
+            'Yahoo defaultKeyStatistics totalAssets',
+            safe_div(
+                quote_summary_value(yahoo_data, 'defaultKeyStatistics', 'totalAssets'),
+                1_000_000_000,
+            ),
+            'fund_share_class',
+        ),
+        (
+            'CEFConnect total common assets',
+            parse_billions(cef_rows.get('Total Common Assets:')),
+            'cef_fund',
+        ),
+        (
+            'CEFConnect total investment exposure',
+            parse_billions(cef_rows.get('Total Investment Exposure:')),
+            'cef_fund',
+        ),
+        (
+            'Barchart assets under management',
+            parse_billions(barchart_field(barchart_overview, 'Assets Under Management')),
+            'unknown_scope',
+        ),
+        (
+            'Stock Analysis assets',
+            parse_billions(row_pairs.get('Assets')),
+            'unknown_scope',
+        ),
+        (
+            'Stock Analysis market value',
+            parse_billions(row_pairs.get('Market Value')),
+            'unknown_scope',
+        ),
+    ]
+    assets_under_management = pd.NA
+    aum_source = 'unavailable'
+    aum_scope = None
+    aum_attempts = []
+    for source_name, candidate, scope in aum_candidates:
+        aum_attempts.append(source_name)
+        if not is_missing_value(candidate):
+            assets_under_management = candidate
+            aum_source = source_name
+            aum_scope = scope
+            break
+    record_fund_metric_source(
+        ticker,
+        'Assets Under Management (USD Billions)',
+        source=aum_source,
+        source_kind='asset_scope_validation',
+        attempted_sources=aum_attempts,
+        asset_scope=aum_scope,
+    )
+
     top_10_weight = pd.NA
     holdings_source = yahoo_top_holdings or top_holdings or cef_holdings
     if holdings_source:
@@ -6025,6 +6512,31 @@ def extract_fund_metrics(ticker, vehicle_type, portfolio_classification=pd.NA):
             top_10_weight = sum(weights)
     portfolio_trailing_pe = estimate_portfolio_trailing_pe(all_holdings, top_holdings or cef_holdings) if is_equity_applicable else pd.NA
     portfolio_roe = estimate_portfolio_roe(all_holdings, top_holdings or cef_holdings) if is_equity_applicable else pd.NA
+    official_portfolio_pe = parse_number(
+        official_metrics.get('Portfolio-Weighted P/E Ratio (Trailing)')
+    )
+    if not is_missing_value(official_portfolio_pe) and float(official_portfolio_pe) <= 0:
+        official_portfolio_pe = pd.NA
+    selected_portfolio_pe = first_present(official_portfolio_pe, portfolio_trailing_pe)
+    if not is_missing_value(official_portfolio_pe):
+        portfolio_pe_source = 'Official issuer page'
+        portfolio_pe_source_kind = 'issuer'
+        portfolio_pe_attempts = ['Official issuer page']
+    elif not is_missing_value(portfolio_trailing_pe):
+        portfolio_pe_source = 'holdings-weighted estimate'
+        portfolio_pe_source_kind = 'derived'
+        portfolio_pe_attempts = ['Official issuer page', 'holdings-weighted estimate']
+    else:
+        portfolio_pe_source = 'unavailable'
+        portfolio_pe_source_kind = 'source_fallback'
+        portfolio_pe_attempts = ['Official issuer page', 'holdings-weighted estimate']
+    record_fund_metric_source(
+        ticker,
+        'Portfolio-Weighted P/E Ratio (Trailing)',
+        source=portfolio_pe_source,
+        source_kind=portfolio_pe_source_kind,
+        attempted_sources=portfolio_pe_attempts,
+    )
 
     ytd_return = extract_barchart_period_return(barchart_performance, 'YTD')
     if ytd_return is pd.NA:
@@ -6035,6 +6547,85 @@ def extract_fund_metrics(ticker, vehicle_type, portfolio_classification=pd.NA):
     three_year_total = extract_barchart_period_return(barchart_performance, '3-Year')
     five_year_total = extract_barchart_period_return(barchart_performance, '5-Year')
     ten_year_total = extract_barchart_period_return(barchart_performance, '10-Year')
+    if not is_return_period_eligible(asset_start_date, 1, performance_as_of):
+        one_year_return = pd.NA
+    if not is_return_period_eligible(asset_start_date, 3, performance_as_of):
+        three_year_total = pd.NA
+    if not is_return_period_eligible(asset_start_date, 5, performance_as_of):
+        five_year_total = pd.NA
+    if not is_return_period_eligible(asset_start_date, 10, performance_as_of):
+        ten_year_total = pd.NA
+
+    barchart_three_year_annualized = (
+        annualize_return(three_year_total, 3)
+        if not is_missing_value(three_year_total) else pd.NA
+    )
+    barchart_five_year_annualized = (
+        annualize_return(five_year_total, 5)
+        if not is_missing_value(five_year_total) else pd.NA
+    )
+    barchart_ten_year_annualized = (
+        annualize_return(ten_year_total, 10)
+        if not is_missing_value(ten_year_total) else pd.NA
+    )
+    selected_returns = {
+        'YTD Total Return (%)': select_return_candidate([
+            ('Official issuer page', 'issuer_reported', official_ytd_return),
+            ('Yahoo adjusted close', 'market_price_total_return', yahoo_ytd_return),
+            ('Barchart performance', 'market_price_total_return', ytd_return),
+        ]),
+        '1-Year Total Return (%)': select_return_candidate([
+            ('Official issuer page', 'issuer_reported', official_one_year_return),
+            ('Yahoo adjusted close', 'market_price_total_return', yahoo_one_year_return),
+            ('CEFConnect NAV return', 'nav_total_return', parse_percent(cef_rows.get('Total Return on NAV (12 months):'))),
+            ('Barchart performance', 'market_price_total_return', one_year_return),
+        ]),
+        '2-Year Annualized Total Return (%)': select_return_candidate([
+            ('Official issuer page', 'issuer_reported', official_two_year_return),
+            ('Yahoo adjusted close', 'market_price_total_return', yahoo_two_year_return),
+        ]),
+        '3-Year Annualized Total Return (%)': select_return_candidate([
+            ('Official issuer page', 'issuer_reported', official_three_year_return),
+            ('Yahoo adjusted close', 'market_price_total_return', yahoo_three_year_return),
+            ('Barchart performance', 'market_price_total_return', barchart_three_year_annualized),
+        ]),
+        '5-Year Annualized Total Return (%)': select_return_candidate([
+            ('Yahoo adjusted close', 'market_price_total_return', yahoo_five_year_return),
+            ('Barchart performance', 'market_price_total_return', barchart_five_year_annualized),
+        ]),
+        '10-Year Annualized Total Return (%)': select_return_candidate([
+            ('Yahoo adjusted close', 'market_price_total_return', yahoo_ten_year_return),
+            ('Barchart performance', 'market_price_total_return', barchart_ten_year_annualized),
+        ]),
+    }
+    for metric_name, selected in selected_returns.items():
+        years = {
+            'YTD Total Return (%)': None,
+            '1-Year Total Return (%)': 1,
+            '2-Year Annualized Total Return (%)': 2,
+            '3-Year Annualized Total Return (%)': 3,
+            '5-Year Annualized Total Return (%)': 5,
+            '10-Year Annualized Total Return (%)': 10,
+        }[metric_name]
+        period_start = (
+            pd.Timestamp(year=performance_as_of.year, month=1, day=1)
+            if years is None else performance_as_of - pd.DateOffset(years=years)
+        )
+        record_fund_metric_source(
+            ticker,
+            metric_name,
+            source=selected['source'],
+            source_kind='return_selection',
+            attempted_sources=selected['attempted_sources'],
+            return_basis=selected['return_basis'],
+            as_of_date=performance_as_of.date().isoformat(),
+            period_start=period_start.date().isoformat(),
+            period_end=performance_as_of.date().isoformat(),
+            rejection_reason=(
+                'no_complete_eligible_period'
+                if is_missing_value(selected['value']) else None
+            ),
+        )
 
     sector_concentration = first_present(
         format_exposure_summary(yahoo_sector_rows, 'Top sectors'),
@@ -6149,6 +6740,19 @@ def extract_fund_metrics(ticker, vehicle_type, portfolio_classification=pd.NA):
         vehicle_type,
         is_cef_like=is_cef_like,
     )
+    holdings_source = number_of_holdings_cache_update.get('source', 'unavailable')
+    holdings_source_kind = (
+        'persistent_cache'
+        if holdings_source.startswith('persistent fund cache')
+        else 'source_fallback'
+    )
+    record_fund_metric_source(
+        ticker,
+        'Number of Holdings',
+        source=holdings_source,
+        source_kind=holdings_source_kind,
+        attempted_sources=number_of_holdings_cache_update.get('attempted_sources', []),
+    )
 
     metrics = {
         'Fund Name': fund_name,
@@ -6156,18 +6760,10 @@ def extract_fund_metrics(ticker, vehicle_type, portfolio_classification=pd.NA):
         'Segment': segment_value,
         'Primary Benchmark': benchmark,
         'Net Expense Ratio (%)': net_expense_ratio,
-        'Assets Under Management (USD Billions)': first_present(
-            round_numeric_value(safe_div(quote_summary_value(yahoo_data, 'summaryDetail', 'totalAssets'), 1_000_000_000)),
-            round_numeric_value(safe_div(quote_summary_value(yahoo_data, 'defaultKeyStatistics', 'totalAssets'), 1_000_000_000)),
-            round_numeric_value(parse_billions(cef_rows.get('Total Common Assets:'))),
-            round_numeric_value(parse_billions(cef_rows.get('Total Investment Exposure:'))),
-            round_numeric_value(parse_billions(barchart_field(barchart_overview, 'Assets Under Management'))),
-            round_numeric_value(parse_billions(row_pairs.get('Assets'))),
-            round_numeric_value(parse_billions(row_pairs.get('Market Value'))),
-        ),
+        'Assets Under Management (USD Billions)': assets_under_management,
         **fund_price_metrics,
         'Number of Holdings': number_of_holdings,
-        'Inception Date': extract_inception_date_with_cache(ticker, home_page_url, yahoo_data, cef_rows, is_cef_like),
+        'Inception Date': inception_date,
         'Distribution Frequency': first_present(cef_rows.get('Distribution Frequency'), row_pairs.get('Payout Frequency', pd.NA)),
         'Distribution Yield (%)': first_present(
             official_metrics.get('Distribution Yield (%)'),
@@ -6181,12 +6777,12 @@ def extract_fund_metrics(ticker, vehicle_type, portfolio_classification=pd.NA):
             parse_percent(cef_rows.get('Annualized Distribution Rate on NAV:')),
             barchart_dividend_yield(barchart_overview),
         ),
-        'YTD Total Return (%)': first_present(official_ytd_return, yahoo_ytd_return, ytd_return),
-        '1-Year Total Return (%)': first_present(official_one_year_return, yahoo_one_year_return, parse_percent(cef_rows.get('Total Return on NAV (12 months):')), one_year_return),
-        '2-Year Annualized Total Return (%)': first_present(official_two_year_return, yahoo_two_year_return),
-        '3-Year Annualized Total Return (%)': first_present(official_three_year_return, yahoo_three_year_return, annualize_return(three_year_total, 3) if three_year_total is not pd.NA else pd.NA),
-        '5-Year Annualized Total Return (%)': first_present(yahoo_five_year_return, annualize_return(five_year_total, 5) if five_year_total is not pd.NA else pd.NA),
-        '10-Year Annualized Total Return (%)': first_present(yahoo_ten_year_return, annualize_return(ten_year_total, 10) if ten_year_total is not pd.NA else pd.NA),
+        'YTD Total Return (%)': selected_returns['YTD Total Return (%)']['value'],
+        '1-Year Total Return (%)': selected_returns['1-Year Total Return (%)']['value'],
+        '2-Year Annualized Total Return (%)': selected_returns['2-Year Annualized Total Return (%)']['value'],
+        '3-Year Annualized Total Return (%)': selected_returns['3-Year Annualized Total Return (%)']['value'],
+        '5-Year Annualized Total Return (%)': selected_returns['5-Year Annualized Total Return (%)']['value'],
+        '10-Year Annualized Total Return (%)': selected_returns['10-Year Annualized Total Return (%)']['value'],
         'Relative Return vs Benchmark (%)': fund_risk_metrics.get('Relative Return vs Benchmark (%)', pd.NA),
         'Sharpe Ratio': fund_risk_metrics.get('Sharpe Ratio', pd.NA),
         'Sortino Ratio': fund_risk_metrics.get('Sortino Ratio', pd.NA),
@@ -6197,10 +6793,9 @@ def extract_fund_metrics(ticker, vehicle_type, portfolio_classification=pd.NA):
         'Sector Concentration': sector_concentration,
         'Geographic Exposure': geographic_exposure,
         'Market-Cap Breakdown': pd.NA,
-        'Portfolio-Weighted P/E Ratio (Trailing)': first_present(official_metrics.get('Portfolio-Weighted P/E Ratio (Trailing)'), portfolio_trailing_pe),
+        'Portfolio-Weighted P/E Ratio (Trailing)': selected_portfolio_pe,
         'Portfolio Return on Equity (%)': portfolio_roe,
         'Average Daily Volume (30-Day, k\'s)': first_present(yahoo_average_volume_k, average_volume_k),
-        'Bid-Ask Spread (30-Day, %)': official_metrics.get('Bid-Ask Spread (30-Day, %)') if vehicle_type == 'ETF' else pd.NA,
         'Effective Duration': official_metrics.get('Effective Duration') if is_bond_or_bond_heavy else pd.NA,
         'Average Maturity': official_metrics.get('Average Maturity') if is_bond_or_bond_heavy else pd.NA,
         'Yield to Maturity (%)': official_metrics.get('Yield to Maturity (%)') if is_bond_or_bond_heavy else pd.NA,
@@ -6208,6 +6803,13 @@ def extract_fund_metrics(ticker, vehicle_type, portfolio_classification=pd.NA):
     }
 
     metrics['_metric_cache_updates'] = {
+        'Primary Benchmark': {
+            'updated': not is_missing_value(benchmark) and (
+                is_missing_value(cached_benchmark) or cached_benchmark != benchmark
+            ),
+            'source': benchmark_source,
+            'parser_version': PRIMARY_BENCHMARK_SCHEMA_VERSION,
+        },
         NET_EXPENSE_RATIO_METRIC: {
             'updated': (
                 is_missing_value(cached_expense_ratio)
@@ -6368,6 +6970,14 @@ def collect_metric_quality_report(requested_by_sheet, dataframes_by_sheet):
                         'source': 'untracked selection',
                         'source_kind': 'unknown',
                         'source_url': None,
+                        'asset_scope': None,
+                        'return_basis': None,
+                        'as_of_date': None,
+                        'period_start': None,
+                        'period_end': None,
+                        'rejection_reason': None,
+                        'benchmark_proxy': None,
+                        'proxy_exactness': None,
                         'observed_at': None,
                         'checked_at': utc_now_iso(),
                         'age_days': None,
@@ -6445,7 +7055,9 @@ def save_metric_quality_report(report):
     atomic_write_json(METRIC_QUALITY_REPORT_PATH, report)
     fieldnames = [
         'sheet', 'ticker', 'metric', 'value_status', 'refresh_status',
-        'value_present', 'source', 'source_kind', 'source_url', 'observed_at', 'checked_at',
+        'value_present', 'source', 'source_kind', 'source_url', 'asset_scope',
+        'return_basis', 'as_of_date', 'period_start', 'period_end', 'rejection_reason',
+        'benchmark_proxy', 'proxy_exactness', 'observed_at', 'checked_at',
         'age_days', 'dependencies', 'attempted_sources', 'error',
     ]
     buffer = io.StringIO()
@@ -6585,6 +7197,14 @@ def _dependency_quality(metadata):
             'source': source,
             'source_kind': 'mapping',
         }
+    if metadata.get('failed'):
+        return {
+            'value_status': 'missing',
+            'refresh_status': 'source_failed',
+            'source': source,
+            'source_kind': 'current_run',
+            'error': metadata.get('error'),
+        }
     stale = bool(metadata.get('stale')) or source == 'persistent_cache_fallback'
     if stale:
         return {
@@ -6659,6 +7279,14 @@ def record_metric_provenance(
     attempted_sources=None,
     error=None,
     source_url=None,
+    asset_scope=None,
+    return_basis=None,
+    as_of_date=None,
+    period_start=None,
+    period_end=None,
+    rejection_reason=None,
+    benchmark_proxy=None,
+    proxy_exactness=None,
 ):
     """Record one final metric decision for the quality report."""
     present = _metric_present(value)
@@ -6678,6 +7306,14 @@ def record_metric_provenance(
         'source': source,
         'source_kind': source_kind,
         'source_url': source_url,
+        'asset_scope': json_safe_metric_value(asset_scope),
+        'return_basis': json_safe_metric_value(return_basis),
+        'as_of_date': json_safe_metric_value(as_of_date),
+        'period_start': json_safe_metric_value(period_start),
+        'period_end': json_safe_metric_value(period_end),
+        'rejection_reason': json_safe_metric_value(rejection_reason),
+        'benchmark_proxy': json_safe_metric_value(benchmark_proxy),
+        'proxy_exactness': json_safe_metric_value(proxy_exactness),
         'observed_at': observed_at,
         'checked_at': utc_now_iso(),
         'age_days': None,
@@ -6707,6 +7343,14 @@ def record_fund_metric_source(
     observed_at=None,
     source_url=None,
     error=None,
+    asset_scope=None,
+    return_basis=None,
+    as_of_date=None,
+    period_start=None,
+    period_end=None,
+    rejection_reason=None,
+    benchmark_proxy=None,
+    proxy_exactness=None,
 ):
     ticker_key = str(ticker).upper().strip()
     FUND_METRIC_SOURCE_PROVENANCE.setdefault(ticker_key, {})[str(metric_name)] = {
@@ -6715,6 +7359,14 @@ def record_fund_metric_source(
         'attempted_sources': attempted_sources or [],
         'observed_at': observed_at,
         'source_url': source_url,
+        'asset_scope': asset_scope,
+        'return_basis': return_basis,
+        'as_of_date': as_of_date,
+        'period_start': period_start,
+        'period_end': period_end,
+        'rejection_reason': rejection_reason,
+        'benchmark_proxy': benchmark_proxy,
+        'proxy_exactness': proxy_exactness,
         'error': error,
     }
 
@@ -6727,6 +7379,26 @@ def select_first_source_value(candidates):
         if not is_missing_value(candidate):
             return candidate, source_name, attempted_sources
     return pd.NA, 'unavailable', attempted_sources
+
+
+def select_return_candidate(candidates):
+    """Select a return while retaining source and market-price/NAV basis."""
+    attempted_sources = []
+    for source_name, return_basis, value in candidates:
+        attempted_sources.append(source_name)
+        if not is_missing_value(value):
+            return {
+                'value': value,
+                'source': source_name,
+                'return_basis': return_basis,
+                'attempted_sources': attempted_sources,
+            }
+    return {
+        'value': pd.NA,
+        'source': 'unavailable',
+        'return_basis': None,
+        'attempted_sources': attempted_sources,
+    }
 
 
 def record_metrics_provenance(sheet_name, ticker, metrics, *, source, source_kind='current_run'):
@@ -6747,6 +7419,14 @@ def record_metrics_provenance(sheet_name, ticker, metrics, *, source, source_kin
             attempted_sources=source_record.get('attempted_sources'),
             observed_at=source_record.get('observed_at'),
             source_url=source_record.get('source_url'),
+            asset_scope=source_record.get('asset_scope'),
+            return_basis=source_record.get('return_basis'),
+            as_of_date=source_record.get('as_of_date'),
+            period_start=source_record.get('period_start'),
+            period_end=source_record.get('period_end'),
+            rejection_reason=source_record.get('rejection_reason'),
+            benchmark_proxy=source_record.get('benchmark_proxy'),
+            proxy_exactness=source_record.get('proxy_exactness'),
             error=source_record.get('error'),
         )
     for metric_name, derived in RISK_METRIC_PROVENANCE.get(str(ticker).upper().strip(), {}).items():
@@ -6859,16 +7539,6 @@ def build_funds_summary_sheet(etf_tickers, mutual_fund_tickers, geography_map=No
         return None
 
     df = pd.DataFrame(columns).reindex(ordered_rows)
-    if 'Assets Under Management (USD Billions)' in df.index:
-        def _round_assets_under_management(value):
-            numeric_value = parse_number(value)
-            if is_missing_value(numeric_value):
-                return value
-            return round(float(numeric_value))
-
-        df.loc['Assets Under Management (USD Billions)'] = df.loc['Assets Under Management (USD Billions)'].apply(
-            _round_assets_under_management
-        )
     df = sort_columns_by_row_value(df, '1-Year Total Return (%)')
     return add_source_logic_column(df, FUNDS_SOURCE_LOGIC)
 

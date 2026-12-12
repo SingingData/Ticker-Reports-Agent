@@ -7,7 +7,8 @@ This agent is scoped to generating `Key_Financial_Metrics.xlsx`.
 - Run only the key ticker metrics workbook generator.
 - Do not run or recreate the full portfolio analysis notebook here.
 - Do not generate equity, ETF, portfolio narrative, ratings-change, or SEC filing reports here.
-- Do not add cron scheduling, email delivery, or external posting without explicit approval.
+- Email delivery is mandatory for every successful run. Do not set `DISABLE_EMAIL=1` or otherwise suppress the notification unless Patty explicitly requests no email for that specific run; approval for this agent's email delivery is permanent.
+- Do not add cron scheduling or external posting without explicit approval.
 
 ## Inputs
 

@@ -120,13 +120,14 @@ class TransposeWorkbookTests(unittest.TestCase):
                 output.cell(1, column).value: column
                 for column in range(1, output.max_column + 1)
             }
-            self.assertEqual(output.cell(1, 23).value, 'Bid-Ask Spread (30-Day, %)')
-            self.assertEqual(output.cell(1, 24).value, 'Latest Price')
-            self.assertEqual(output.cell(1, 25).value, '52-Week High')
-            self.assertEqual(output.cell(1, 26).value, '52-Week Low')
+            self.assertEqual(output.cell(1, 22).value, 'Latest Price')
+            self.assertEqual(output.cell(1, 23).value, '52-Week High')
+            self.assertEqual(output.cell(1, 24).value, '52-Week Low')
+            self.assertNotIn('Bid-Ask Spread (30-Day, %)', headers)
             self.assertNotIn('Distribution Yield (%)', headers)
             self.assertNotIn('SEC Yield (%)', headers)
             self.assertNotIn('12-Month Yield (%)', headers)
+            self.assertNotIn('Relative Return vs Benchmark (%)', headers)
             self.assertEqual(output.cell(1, output.max_column).value, 'Segment')
             self.assertEqual(output.cell(1, output.max_column - 1).value, 'Fund Name')
             ticker_rows = {
